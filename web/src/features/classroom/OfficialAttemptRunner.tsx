@@ -62,6 +62,9 @@ export function OfficialAttemptRunner({
   const [submitting, setSubmitting] = useState(false);
 
   const dirtyRef = useRef(false);
+  const savingPromiseRef = useRef<Promise<void> | null>(null);
+  const autosaveTimerRef = useRef<number | null>(null);
+  const autoExpiredCheckRef = useRef(false);
   const responsesRef = useRef(responses);
   const markedRef = useRef(marked);
   responsesRef.current = responses;
@@ -96,32 +99,41 @@ export function OfficialAttemptRunner({
     if (attempt.status !== "in_progress" || !dirtyRef.current) return;
     dirtyRef.current = false;
     setSaveState("saving");
-    const res = await apiClient.PATCH(
-      "/api/v1/tenants/{tenant_id}/assessment-attempts/{attempt_id}/responses",
-      {
-        params: { path: { tenant_id: tenantId, attempt_id: attempt.attempt_id } },
-        body: {
-          responses: responsesRef.current,
-          marked_for_review: markedRef.current,
-        },
-      },
-    );
-    if (res.data) {
-      setAttempt(res.data);
-      onAttemptUpdated?.(res.data);
-      setSaveState("saved");
-    } else {
-      setSaveState("idle");
-      // Refresh authoritative attempt state on error (e.g. expired or withdrawn)
-      const refresh = await apiClient.GET(
-        "/api/v1/tenants/{tenant_id}/assessment-attempts/{attempt_id}",
+    const run = (async () => {
+      const res = await apiClient.PATCH(
+        "/api/v1/tenants/{tenant_id}/assessment-attempts/{attempt_id}/responses",
         {
           params: { path: { tenant_id: tenantId, attempt_id: attempt.attempt_id } },
+          body: {
+            responses: responsesRef.current,
+            marked_for_review: markedRef.current,
+          },
         },
       );
-      if (refresh.data) {
-        setAttempt(refresh.data);
-        onAttemptUpdated?.(refresh.data);
+      if (res.data) {
+        setAttempt(res.data);
+        onAttemptUpdated?.(res.data);
+        setSaveState("saved");
+      } else {
+        setSaveState("idle");
+        const refresh = await apiClient.GET(
+          "/api/v1/tenants/{tenant_id}/assessment-attempts/{attempt_id}",
+          {
+            params: { path: { tenant_id: tenantId, attempt_id: attempt.attempt_id } },
+          },
+        );
+        if (refresh.data) {
+          setAttempt(refresh.data);
+          onAttemptUpdated?.(refresh.data);
+        }
+      }
+    })();
+    savingPromiseRef.current = run;
+    try {
+      await run;
+    } finally {
+      if (savingPromiseRef.current === run) {
+        savingPromiseRef.current = null;
       }
     }
   }, [apiClient, attempt.attempt_id, attempt.status, onAttemptUpdated, tenantId]);
@@ -129,29 +141,65 @@ export function OfficialAttemptRunner({
   // Debounced autosave when responses or marked flags change
   useEffect(() => {
     if (attempt.status !== "in_progress") return;
-    const timer = window.setTimeout(() => {
+    if (autosaveTimerRef.current !== null) {
+      window.clearTimeout(autosaveTimerRef.current);
+    }
+    autosaveTimerRef.current = window.setTimeout(() => {
+      autosaveTimerRef.current = null;
       if (dirtyRef.current) {
         void flushAutosave();
       }
     }, 1200);
-    return () => window.clearTimeout(timer);
+    return () => {
+      if (autosaveTimerRef.current !== null) {
+        window.clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = null;
+      }
+    };
   }, [attempt.status, flushAutosave, marked, responses]);
 
-  // Server-authoritative countdown timer
+  // Server-authoritative countdown timer + automatic expiry finalization
   useEffect(() => {
     if (attempt.status !== "in_progress" || deadlineMsRef.current === null) {
       return;
     }
+    autoExpiredCheckRef.current = false;
     const interval = window.setInterval(() => {
       if (deadlineMsRef.current === null) return;
       const serverNow = Date.now() + clockOffsetMsRef.current;
       const rem = Math.max(0, Math.ceil((deadlineMsRef.current - serverNow) / 1000));
       setRemainingSeconds(rem);
+      if (rem === 0 && !autoExpiredCheckRef.current) {
+        autoExpiredCheckRef.current = true;
+        void (async () => {
+          if (savingPromiseRef.current) {
+            await savingPromiseRef.current;
+          }
+          const refresh = await apiClient.GET(
+            "/api/v1/tenants/{tenant_id}/assessment-attempts/{attempt_id}",
+            {
+              params: { path: { tenant_id: tenantId, attempt_id: attempt.attempt_id } },
+            },
+          );
+          if (refresh.data) {
+            setAttempt(refresh.data);
+            onAttemptUpdated?.(refresh.data);
+          }
+        })();
+      }
     }, 1000);
     return () => window.clearInterval(interval);
-  }, [attempt.status]);
+  }, [apiClient, attempt.attempt_id, attempt.status, onAttemptUpdated, tenantId]);
 
   const handleConfirmSubmit = async () => {
+    if (autosaveTimerRef.current !== null) {
+      window.clearTimeout(autosaveTimerRef.current);
+      autosaveTimerRef.current = null;
+    }
+    dirtyRef.current = false;
+    if (savingPromiseRef.current) {
+      await savingPromiseRef.current;
+    }
     await feedback.runApiAction({
       setBusy: setSubmitting,
       call: () =>

@@ -1,9 +1,15 @@
+from collections.abc import Sequence
 from uuid import UUID
 
 from fastapi import APIRouter
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..identity.public import IdentityDirectory, InstitutionStatusReader
+from ..identity.public import (
+    IdentityDirectory,
+    InstitutionStatusReader,
+    user_display_names,
+)
 from ..security import TransactionalAccess
 from .discovery import discover_institutions
 from .ports import InstitutionDirectory
@@ -82,6 +88,29 @@ def offering_actor_access(
         is_assigned_teacher=is_teacher,
         is_enrolled_student=is_student,
     )
+
+
+def student_labels_for_users(
+    session: Session, tenant_id: UUID, user_ids: Sequence[UUID]
+) -> dict[UUID, tuple[str, str | None]]:
+    """Return {user_id: (display_name, roll_number)} for students in a tenant."""
+    from .models import StudentProfile
+
+    unique_ids = list(dict.fromkeys(user_ids))
+    if not unique_ids:
+        return {}
+    names = user_display_names(session, unique_ids)
+    profiles = session.scalars(
+        select(StudentProfile).where(
+            StudentProfile.tenant_id == tenant_id,
+            StudentProfile.user_id.in_(unique_ids),
+        )
+    ).all()
+    rolls = {p.user_id: p.roll_number for p in profiles}
+    return {
+        uid: (names.get(uid, "Student"), rolls.get(uid))
+        for uid in unique_ids
+    }
 
 
 def register_models() -> None:

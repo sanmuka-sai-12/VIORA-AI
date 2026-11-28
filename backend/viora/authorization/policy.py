@@ -314,7 +314,7 @@ class Policy:
                 tenant, actor, info.offering_id, need_teacher=t_cand, need_student=s_cand
             )
             return active and (t_ok or s_ok)
-        if action in {"assessment.attempt.start", "assessment.attempt.read"}:
+        if action in {"assessment.attempt.start", "assessment.attempt.read", "assessment.result.read"}:
             if not has_student:
                 return False
             if action == "assessment.attempt.start" and info.status != "published":
@@ -328,6 +328,8 @@ class Policy:
             "assessment.publish",
             "assessment.withdraw",
             "assessment.delete",
+            "assessment.evaluate",
+            "assessment.results.publish",
         }:
             if not has_teacher:
                 return False
@@ -340,17 +342,26 @@ class Policy:
     def _permits_assessment_attempt(
         self, tenant: "UUID", actor: "UUID", target: "UUID", action: str, roles: frozenset[str],
     ) -> bool:
-        if self.assessments is None or "student" not in roles:
-            return False
-        if action not in {"attempt.read", "attempt.update", "attempt.submit"}:
+        if self.assessments is None:
             return False
         info = self.assessments.attempt_access_info(tenant, target)  # type: ignore[attr-defined]
-        if info is None or info.student_user_id != actor:
+        if info is None:
             return False
-        active, _, s_ok = self._offering_access_state(
-            tenant, actor, info.offering_id, need_teacher=False, need_student=True
-        )
-        return active and s_ok
+        if action in {"attempt.read", "attempt.update", "attempt.submit"}:
+            if "student" not in roles or info.student_user_id != actor:
+                return False
+            active, _, s_ok = self._offering_access_state(
+                tenant, actor, info.offering_id, need_teacher=False, need_student=True
+            )
+            return active and s_ok
+        if action in {"attempt.evaluate.read", "attempt.evaluate.write"}:
+            if "subject_teacher" not in roles:
+                return False
+            active, t_ok, _ = self._offering_access_state(
+                tenant, actor, info.offering_id, need_teacher=True, need_student=False
+            )
+            return active and t_ok
+        return False
 
     def _permits_source(
         self, tenant: "UUID", actor: "UUID", target: "UUID", action: str, roles: frozenset[str],

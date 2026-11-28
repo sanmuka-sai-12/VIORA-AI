@@ -10,11 +10,14 @@ import {
   StatusBadge,
 } from "../../components/common/UiPrimitives";
 import { useActionFeedback } from "../common/useActionFeedback";
+import { AssessmentEvaluationPanel } from "./AssessmentEvaluationPanel";
 import { OfficialAttemptRunner } from "./OfficialAttemptRunner";
 
 type OfficialAssessmentSummary = components["schemas"]["OfficialAssessmentSummary"];
 type OfficialAssessmentDetail = components["schemas"]["OfficialAssessmentDetail"];
 type OfficialAttemptDetail = components["schemas"]["OfficialAttemptDetail"];
+type StudentPublishedResultDetail =
+  components["schemas"]["StudentPublishedResultDetail"];
 type AssessmentQuestionInput = components["schemas"]["AssessmentQuestionInput"];
 type AssessmentQuestionStudentView =
   components["schemas"]["AssessmentQuestionStudentView"];
@@ -126,9 +129,14 @@ export function ClassroomAssessmentsTab({
   const [deletingDraft, setDeletingDraft] =
     useState<OfficialAssessmentSummary | null>(null);
 
-  // Student active attempt runner
+  // Student active attempt runner & published result
   const [activeAttempt, setActiveAttempt] =
     useState<OfficialAttemptDetail | null>(null);
+  const [evaluatingAssessmentId, setEvaluatingAssessmentId] = useState<
+    string | null
+  >(null);
+  const [studentResult, setStudentResult] =
+    useState<StudentPublishedResultDetail | null>(null);
 
   const loadAssessments = useCallback(async () => {
     setLoading(true);
@@ -439,10 +447,40 @@ export function ClassroomAssessmentsTab({
     }
   };
 
+  const handleOpenStudentResult = async (assessmentId: string) => {
+    await feedback.runApiAction({
+      setBusy,
+      call: () =>
+        apiClient.GET(
+          "/api/v1/tenants/{tenant_id}/assessments/{assessment_id}/my-result",
+          {
+            params: { path: { tenant_id: tenantId, assessment_id: assessmentId } },
+          },
+        ),
+      fallbackError: "Unable to load published result.",
+      onSuccess: (res) => {
+        setStudentResult(res);
+      },
+    });
+  };
+
   const draftTotalMarks = questions.reduce(
     (sum, q) => sum + (Number.isFinite(Number(q.marks)) ? Number(q.marks) : 0),
     0,
   );
+
+  if (evaluatingAssessmentId && isTeacherView) {
+    return (
+      <AssessmentEvaluationPanel
+        tenantId={tenantId}
+        assessmentId={evaluatingAssessmentId}
+        onBack={() => {
+          setEvaluatingAssessmentId(null);
+          void loadAssessments();
+        }}
+      />
+    );
+  }
 
   if (activeAttempt && !isTeacherView) {
     return (
@@ -569,6 +607,26 @@ export function ClassroomAssessmentsTab({
                       onClick={() => void handleOpenStudentAttempt(item.id)}
                     >
                       Start / Resume Attempt
+                    </button>
+                  )}
+                  {!isTeacherView && item.latest_result_version > 0 && (
+                    <button
+                      type="button"
+                      className="viora-btn viora-btn-sm"
+                      disabled={busy}
+                      onClick={() => void handleOpenStudentResult(item.id)}
+                    >
+                      View Published Result
+                    </button>
+                  )}
+                  {isTeacherView && item.latest_published_version > 0 && (
+                    <button
+                      type="button"
+                      className="viora-btn viora-btn-sm"
+                      disabled={busy}
+                      onClick={() => setEvaluatingAssessmentId(item.id)}
+                    >
+                      Evaluate & Results
                     </button>
                   )}
                   {isTeacherView && (
@@ -1024,6 +1082,68 @@ export function ClassroomAssessmentsTab({
         onConfirm={() => void handleDeleteDraft()}
         onCancel={() => setDeletingDraft(null)}
       />
+
+      {studentResult && (
+        <ModalDialog
+          open={Boolean(studentResult)}
+          title={`Published Result: ${studentResult.title}`}
+          onClose={() => setStudentResult(null)}
+        >
+          <div style={{ display: "grid", gap: "0.75rem" }}>
+            <div className="viora-row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+              <strong>
+                Score: {studentResult.awarded_total_marks} /{" "}
+                {studentResult.max_total_marks}
+              </strong>
+              <span className="viora-field-hint">
+                Result v{studentResult.result_version} · Published{" "}
+                {new Date(studentResult.published_at).toLocaleString()}
+              </span>
+            </div>
+            {studentResult.overall_feedback && (
+              <p style={{ margin: 0 }}>
+                <strong>Overall Feedback:</strong> {studentResult.overall_feedback}
+              </p>
+            )}
+            <div style={{ display: "grid", gap: "0.6rem", maxHeight: "50vh", overflowY: "auto" }}>
+              {studentResult.questions.map((q, idx) => (
+                <div
+                  key={q.question_id}
+                  style={{
+                    border: "1px solid var(--color-border-subtle)",
+                    borderRadius: "var(--radius-md)",
+                    padding: "0.7rem",
+                    display: "grid",
+                    gap: "0.35rem",
+                  }}
+                >
+                  <div className="viora-row" style={{ justifyContent: "space-between" }}>
+                    <strong>Q{idx + 1}</strong>
+                    <span>
+                      {q.awarded_marks} / {q.max_marks} marks
+                    </span>
+                  </div>
+                  <p style={{ margin: 0 }}>{q.prompt}</p>
+                  {q.question_type === "mcq" ? (
+                    <div className="viora-field-hint">
+                      Your answer:{" "}
+                      {q.options.find((o) => o.option_id === q.selected_option_id)
+                        ?.text ?? "No answer"}
+                    </div>
+                  ) : (
+                    <div className="viora-field-hint">
+                      Your response: {q.text_response || "No response"}
+                    </div>
+                  )}
+                  {q.feedback && (
+                    <div className="viora-field-hint">Feedback: {q.feedback}</div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </ModalDialog>
+      )}
     </div>
   );
 }

@@ -115,6 +115,109 @@
         "title": "ArtifactVersionRef",
         "type": "object"
       },
+      "AssessmentEvaluationDashboardResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "assessment_id": {
+            "format": "uuid",
+            "title": "Assessment Id",
+            "type": "string"
+          },
+          "assessment_status": {
+            "enum": [
+              "draft",
+              "published",
+              "withdrawn"
+            ],
+            "title": "Assessment Status",
+            "type": "string"
+          },
+          "attempts": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/AttemptEvaluationSummary"
+            },
+            "title": "Attempts",
+            "type": "array"
+          },
+          "available_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Available Until"
+          },
+          "can_publish_results": {
+            "title": "Can Publish Results",
+            "type": "boolean"
+          },
+          "completed_evaluations": {
+            "title": "Completed Evaluations",
+            "type": "integer"
+          },
+          "in_progress_attempts": {
+            "title": "In Progress Attempts",
+            "type": "integer"
+          },
+          "is_closed_for_results": {
+            "title": "Is Closed For Results",
+            "type": "boolean"
+          },
+          "latest_result_version": {
+            "title": "Latest Result Version",
+            "type": "integer"
+          },
+          "publish_block_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publish Block Reason"
+          },
+          "results_published_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Results Published At"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "total_attempts": {
+            "title": "Total Attempts",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "assessment_id",
+          "title",
+          "assessment_status",
+          "is_closed_for_results",
+          "latest_result_version",
+          "total_attempts",
+          "completed_evaluations",
+          "in_progress_attempts",
+          "can_publish_results"
+        ],
+        "title": "AssessmentEvaluationDashboardResponse",
+        "type": "object"
+      },
       "AssessmentQuestionInput": {
         "additionalProperties": false,
         "properties": {
@@ -455,6 +558,236 @@
           "user_id"
         ],
         "title": "AssignmentCreate",
+        "type": "object"
+      },
+      "AttemptEvaluationDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "assessment_id": {
+            "format": "uuid",
+            "title": "Assessment Id",
+            "type": "string"
+          },
+          "attempt_id": {
+            "format": "uuid",
+            "title": "Attempt Id",
+            "type": "string"
+          },
+          "attempt_status": {
+            "enum": [
+              "in_progress",
+              "submitted",
+              "expired"
+            ],
+            "title": "Attempt Status",
+            "type": "string"
+          },
+          "awarded_total_marks": {
+            "title": "Awarded Total Marks",
+            "type": "number"
+          },
+          "evaluation_status": {
+            "enum": [
+              "pending",
+              "in_progress",
+              "completed"
+            ],
+            "title": "Evaluation Status",
+            "type": "string"
+          },
+          "latest_result_version": {
+            "title": "Latest Result Version",
+            "type": "integer"
+          },
+          "max_total_marks": {
+            "title": "Max Total Marks",
+            "type": "number"
+          },
+          "overall_feedback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overall Feedback"
+          },
+          "questions": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/QuestionEvaluationDetail"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "roll_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roll Number"
+          },
+          "student_name": {
+            "title": "Student Name",
+            "type": "string"
+          },
+          "student_user_id": {
+            "format": "uuid",
+            "title": "Student User Id",
+            "type": "string"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "assessment_id",
+          "student_user_id",
+          "student_name",
+          "attempt_status",
+          "version_number",
+          "evaluation_status",
+          "awarded_total_marks",
+          "max_total_marks",
+          "latest_result_version"
+        ],
+        "title": "AttemptEvaluationDetail",
+        "type": "object"
+      },
+      "AttemptEvaluationSaveRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "correction_reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correction Reason"
+          },
+          "overall_feedback": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overall Feedback"
+          },
+          "question_marks": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/QuestionEvaluationInput"
+            },
+            "title": "Question Marks",
+            "type": "object"
+          }
+        },
+        "title": "AttemptEvaluationSaveRequest",
+        "type": "object"
+      },
+      "AttemptEvaluationSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "attempt_id": {
+            "format": "uuid",
+            "title": "Attempt Id",
+            "type": "string"
+          },
+          "attempt_status": {
+            "enum": [
+              "in_progress",
+              "submitted",
+              "expired"
+            ],
+            "title": "Attempt Status",
+            "type": "string"
+          },
+          "awarded_total_marks": {
+            "title": "Awarded Total Marks",
+            "type": "number"
+          },
+          "evaluation_status": {
+            "enum": [
+              "pending",
+              "in_progress",
+              "completed"
+            ],
+            "title": "Evaluation Status",
+            "type": "string"
+          },
+          "max_total_marks": {
+            "title": "Max Total Marks",
+            "type": "number"
+          },
+          "roll_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roll Number"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "student_name": {
+            "title": "Student Name",
+            "type": "string"
+          },
+          "student_user_id": {
+            "format": "uuid",
+            "title": "Student User Id",
+            "type": "string"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "attempt_id",
+          "student_user_id",
+          "student_name",
+          "attempt_status",
+          "version_number",
+          "started_at",
+          "evaluation_status",
+          "awarded_total_marks",
+          "max_total_marks"
+        ],
+        "title": "AttemptEvaluationSummary",
         "type": "object"
       },
       "AuthenticatedUser": {
@@ -6754,6 +7087,11 @@
             "title": "Latest Published Version",
             "type": "integer"
           },
+          "latest_result_version": {
+            "default": 0,
+            "title": "Latest Result Version",
+            "type": "integer"
+          },
           "offering_id": {
             "format": "uuid",
             "title": "Offering Id",
@@ -6797,6 +7135,18 @@
               }
             ],
             "title": "Published Version Id"
+          },
+          "results_published_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Results Published At"
           },
           "status": {
             "enum": [
@@ -6941,6 +7291,11 @@
             "title": "Latest Published Version",
             "type": "integer"
           },
+          "latest_result_version": {
+            "default": 0,
+            "title": "Latest Result Version",
+            "type": "integer"
+          },
           "offering_id": {
             "format": "uuid",
             "title": "Offering Id",
@@ -6961,6 +7316,18 @@
           "question_count": {
             "title": "Question Count",
             "type": "integer"
+          },
+          "results_published_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Results Published At"
           },
           "status": {
             "enum": [
@@ -10594,6 +10961,219 @@
         "title": "QAValidationReport",
         "type": "object"
       },
+      "QuestionEvaluationDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "answer_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Key"
+          },
+          "awarded_marks": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Awarded Marks"
+          },
+          "correct_option_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correct Option Id"
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feedback"
+          },
+          "is_auto_scored": {
+            "default": false,
+            "title": "Is Auto Scored",
+            "type": "boolean"
+          },
+          "max_marks": {
+            "title": "Max Marks",
+            "type": "number"
+          },
+          "options": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/McqOptionInput"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "order_index": {
+            "title": "Order Index",
+            "type": "integer"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "question_id": {
+            "title": "Question Id",
+            "type": "string"
+          },
+          "question_type": {
+            "enum": [
+              "mcq",
+              "short_answer",
+              "descriptive"
+            ],
+            "title": "Question Type",
+            "type": "string"
+          },
+          "selected_option_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Option Id"
+          },
+          "text_response": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text Response"
+          }
+        },
+        "required": [
+          "question_id",
+          "order_index",
+          "question_type",
+          "prompt",
+          "max_marks"
+        ],
+        "title": "QuestionEvaluationDetail",
+        "type": "object"
+      },
+      "QuestionEvaluationInput": {
+        "additionalProperties": false,
+        "properties": {
+          "awarded_marks": {
+            "maximum": 1000.0,
+            "minimum": 0.0,
+            "title": "Awarded Marks",
+            "type": "number"
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feedback"
+          }
+        },
+        "required": [
+          "awarded_marks"
+        ],
+        "title": "QuestionEvaluationInput",
+        "type": "object"
+      },
+      "ResultPublicationSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "correction_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correction Reason"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "publication_id": {
+            "format": "uuid",
+            "title": "Publication Id",
+            "type": "string"
+          },
+          "published_by_user_id": {
+            "format": "uuid",
+            "title": "Published By User Id",
+            "type": "string"
+          },
+          "student_count": {
+            "title": "Student Count",
+            "type": "integer"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "publication_id",
+          "version_number",
+          "published_by_user_id",
+          "student_count",
+          "created_at"
+        ],
+        "title": "ResultPublicationSummary",
+        "type": "object"
+      },
+      "ResultPublishRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "correction_reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correction Reason"
+          }
+        },
+        "title": "ResultPublishRequest",
+        "type": "object"
+      },
       "RetrievedEvidenceChunk": {
         "additionalProperties": false,
         "properties": {
@@ -12727,6 +13307,76 @@
         "title": "StudentProfileUpdate",
         "type": "object"
       },
+      "StudentPublishedResultDetail": {
+        "additionalProperties": false,
+        "description": "Student-safe published result; never exposes class rankings or answer keys.",
+        "properties": {
+          "assessment_id": {
+            "format": "uuid",
+            "title": "Assessment Id",
+            "type": "string"
+          },
+          "awarded_total_marks": {
+            "title": "Awarded Total Marks",
+            "type": "number"
+          },
+          "kind": {
+            "enum": [
+              "quiz",
+              "examination"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "max_total_marks": {
+            "title": "Max Total Marks",
+            "type": "number"
+          },
+          "overall_feedback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overall Feedback"
+          },
+          "published_at": {
+            "format": "date-time",
+            "title": "Published At",
+            "type": "string"
+          },
+          "questions": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/StudentQuestionResultView"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "result_version": {
+            "title": "Result Version",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assessment_id",
+          "title",
+          "kind",
+          "result_version",
+          "published_at",
+          "awarded_total_marks",
+          "max_total_marks"
+        ],
+        "title": "StudentPublishedResultDetail",
+        "type": "object"
+      },
       "StudentQuestionResponse": {
         "additionalProperties": false,
         "properties": {
@@ -12756,6 +13406,92 @@
           }
         },
         "title": "StudentQuestionResponse",
+        "type": "object"
+      },
+      "StudentQuestionResultView": {
+        "additionalProperties": false,
+        "description": "Student-safe published question result; never exposes answer keys.",
+        "properties": {
+          "awarded_marks": {
+            "title": "Awarded Marks",
+            "type": "number"
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feedback"
+          },
+          "max_marks": {
+            "title": "Max Marks",
+            "type": "number"
+          },
+          "options": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/McqOptionInput"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "order_index": {
+            "title": "Order Index",
+            "type": "integer"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "question_id": {
+            "title": "Question Id",
+            "type": "string"
+          },
+          "question_type": {
+            "enum": [
+              "mcq",
+              "short_answer",
+              "descriptive"
+            ],
+            "title": "Question Type",
+            "type": "string"
+          },
+          "selected_option_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Selected Option Id"
+          },
+          "text_response": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text Response"
+          }
+        },
+        "required": [
+          "question_id",
+          "order_index",
+          "question_type",
+          "prompt",
+          "max_marks",
+          "awarded_marks"
+        ],
+        "title": "StudentQuestionResultView",
         "type": "object"
       },
       "StudentSafeAssessmentItem": {
@@ -16115,6 +16851,250 @@
         ]
       }
     },
+    "/api/v1/tenants/{tenant_id}/assessment-attempts/{attempt_id}/evaluation": {
+      "get": {
+        "operationId": "get_attempt_evaluation_api_v1_tenants__tenant_id__assessment_attempts__attempt_id__evaluation_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttemptEvaluationDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Attempt Evaluation",
+        "tags": [
+          "assessments"
+        ]
+      },
+      "put": {
+        "operationId": "save_attempt_evaluation_api_v1_tenants__tenant_id__assessment_attempts__attempt_id__evaluation_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "attempt_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Attempt Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttemptEvaluationSaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttemptEvaluationDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Save Attempt Evaluation",
+        "tags": [
+          "assessments"
+        ]
+      }
+    },
     "/api/v1/tenants/{tenant_id}/assessment-attempts/{attempt_id}/responses": {
       "patch": {
         "operationId": "autosave_assessment_attempt_api_v1_tenants__tenant_id__assessment_attempts__attempt_id__responses_patch",
@@ -16842,6 +17822,124 @@
         ]
       }
     },
+    "/api/v1/tenants/{tenant_id}/assessments/{assessment_id}/evaluations": {
+      "get": {
+        "operationId": "get_assessment_evaluations_api_v1_tenants__tenant_id__assessments__assessment_id__evaluations_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "assessment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Assessment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentEvaluationDashboardResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Assessment Evaluations",
+        "tags": [
+          "assessments"
+        ]
+      }
+    },
     "/api/v1/tenants/{tenant_id}/assessments/{assessment_id}/my-attempt": {
       "get": {
         "operationId": "get_my_assessment_attempt_api_v1_tenants__tenant_id__assessments__assessment_id__my_attempt_get",
@@ -16960,6 +18058,124 @@
         ]
       }
     },
+    "/api/v1/tenants/{tenant_id}/assessments/{assessment_id}/my-result": {
+      "get": {
+        "operationId": "get_my_assessment_result_api_v1_tenants__tenant_id__assessments__assessment_id__my_result_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "assessment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Assessment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudentPublishedResultDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get My Assessment Result",
+        "tags": [
+          "assessments"
+        ]
+      }
+    },
     "/api/v1/tenants/{tenant_id}/assessments/{assessment_id}/publish": {
       "post": {
         "operationId": "publish_assessment_api_v1_tenants__tenant_id__assessments__assessment_id__publish_post",
@@ -17073,6 +18289,134 @@
           }
         ],
         "summary": "Publish Assessment",
+        "tags": [
+          "assessments"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/assessments/{assessment_id}/results/publish": {
+      "post": {
+        "operationId": "publish_assessment_results_api_v1_tenants__tenant_id__assessments__assessment_id__results_publish_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "assessment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Assessment Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResultPublishRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultPublicationSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Publish Assessment Results",
         "tags": [
           "assessments"
         ]

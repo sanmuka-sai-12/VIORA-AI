@@ -141,6 +141,8 @@ class OfficialAssessmentSummary(BaseModel):
     latest_published_version: int
     published_at: datetime | None = None
     withdrawn_at: datetime | None = None
+    latest_result_version: int = 0
+    results_published_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -164,6 +166,8 @@ class OfficialAssessmentDetail(BaseModel):
     published_version_id: UUID | None = None
     published_at: datetime | None = None
     withdrawn_at: datetime | None = None
+    latest_result_version: int = 0
+    results_published_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
     draft_questions: tuple[AssessmentQuestionInput, ...] = ()
@@ -238,3 +242,141 @@ class OfficialAttemptDetail(BaseModel):
     questions: tuple[AssessmentQuestionStudentView, ...] = ()
     responses: dict[str, StudentQuestionResponse] = Field(default_factory=dict)
     marked_for_review: tuple[str, ...] = ()
+
+
+EvaluationStatus = Literal["pending", "in_progress", "completed"]
+
+
+class QuestionEvaluationInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    awarded_marks: float = Field(ge=0, le=1000)
+    feedback: str | None = Field(default=None, max_length=2000)
+
+
+class AttemptEvaluationSaveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    question_marks: dict[str, QuestionEvaluationInput] = Field(default_factory=dict)
+    overall_feedback: str | None = Field(default=None, max_length=4000)
+    correction_reason: str | None = Field(default=None, max_length=1000)
+
+
+class QuestionEvaluationDetail(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    question_id: str
+    order_index: int
+    question_type: AssessmentQuestionType
+    prompt: str
+    max_marks: float
+    options: tuple[McqOptionInput, ...] = ()
+    correct_option_id: str | None = None
+    answer_key: str | None = None
+    selected_option_id: str | None = None
+    text_response: str | None = None
+    awarded_marks: float | None = None
+    feedback: str | None = None
+    is_auto_scored: bool = False
+
+
+class AttemptEvaluationSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    attempt_id: UUID
+    student_user_id: UUID
+    student_name: str
+    roll_number: str | None = None
+    attempt_status: AttemptStatus
+    version_number: int
+    started_at: datetime
+    submitted_at: datetime | None = None
+    evaluation_status: EvaluationStatus
+    awarded_total_marks: float
+    max_total_marks: float
+
+
+class AssessmentEvaluationDashboardResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    assessment_id: UUID
+    title: str
+    assessment_status: AssessmentStatus
+    available_until: datetime | None = None
+    is_closed_for_results: bool
+    latest_result_version: int
+    results_published_at: datetime | None = None
+    total_attempts: int
+    completed_evaluations: int
+    in_progress_attempts: int
+    can_publish_results: bool
+    publish_block_reason: str | None = None
+    attempts: tuple[AttemptEvaluationSummary, ...] = ()
+
+
+class AttemptEvaluationDetail(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    attempt_id: UUID
+    assessment_id: UUID
+    student_user_id: UUID
+    student_name: str
+    roll_number: str | None = None
+    attempt_status: AttemptStatus
+    version_number: int
+    evaluation_status: EvaluationStatus
+    awarded_total_marks: float
+    max_total_marks: float
+    overall_feedback: str | None = None
+    latest_result_version: int
+    questions: tuple[QuestionEvaluationDetail, ...] = ()
+
+
+class ResultPublishRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    correction_reason: str | None = Field(default=None, max_length=1000)
+
+
+class ResultPublicationSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    publication_id: UUID
+    version_number: int
+    published_by_user_id: UUID
+    correction_reason: str | None = None
+    student_count: int
+    created_at: datetime
+
+
+class StudentQuestionResultView(BaseModel):
+    """Student-safe published question result; never exposes answer keys."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    question_id: str
+    order_index: int
+    question_type: AssessmentQuestionType
+    prompt: str
+    max_marks: float
+    awarded_marks: float
+    feedback: str | None = None
+    selected_option_id: str | None = None
+    text_response: str | None = None
+    options: tuple[McqOptionInput, ...] = ()
+
+
+class StudentPublishedResultDetail(BaseModel):
+    """Student-safe published result; never exposes class rankings or answer keys."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    assessment_id: UUID
+    title: str
+    kind: AssessmentKind
+    result_version: int
+    published_at: datetime
+    awarded_total_marks: float
+    max_total_marks: float
+    overall_feedback: str | None = None
+    questions: tuple[StudentQuestionResultView, ...] = ()

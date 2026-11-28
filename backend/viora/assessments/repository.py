@@ -14,13 +14,21 @@ from ..security import AccessError
 from .models import (
     OfficialAssessment,
     OfficialAssessmentAttempt,
+    OfficialAssessmentResultPublication,
     OfficialAssessmentVersion,
+    OfficialAttemptEvaluation,
+    OfficialEvaluationAuditLog,
 )
 from .schemas import (
     AssessmentAccessInfo,
+    AssessmentEvaluationDashboardResponse,
     AssessmentQuestionInput,
     AssessmentQuestionStudentView,
     AttemptAccessInfo,
+    AttemptEvaluationDetail,
+    AttemptEvaluationSaveRequest,
+    AttemptEvaluationSummary,
+    EvaluationStatus,
     McqOptionInput,
     OfficialAssessmentCreateRequest,
     OfficialAssessmentDetail,
@@ -30,7 +38,12 @@ from .schemas import (
     OfficialAttemptDetail,
     OfficialAttemptSaveRequest,
     OfficialAttemptSubmitRequest,
+    QuestionEvaluationDetail,
+    ResultPublicationSummary,
+    ResultPublishRequest,
+    StudentPublishedResultDetail,
     StudentQuestionResponse,
+    StudentQuestionResultView,
 )
 
 
@@ -180,6 +193,8 @@ class SqlAssessmentRepository:
                 latest_published_version=row.latest_published_version,
                 published_at=row.published_at,
                 withdrawn_at=row.withdrawn_at,
+                latest_result_version=row.latest_result_version,
+                results_published_at=row.results_published_at,
                 created_at=row.created_at,
                 updated_at=row.updated_at,
             )
@@ -198,6 +213,8 @@ class SqlAssessmentRepository:
             latest_published_version=row.latest_published_version,
             published_at=row.published_at,
             withdrawn_at=row.withdrawn_at,
+            latest_result_version=row.latest_result_version,
+            results_published_at=row.results_published_at,
             created_at=row.created_at,
             updated_at=row.updated_at,
         )
@@ -279,6 +296,8 @@ class SqlAssessmentRepository:
                 published_version_id=row.published_version_id,
                 published_at=row.published_at,
                 withdrawn_at=row.withdrawn_at,
+                latest_result_version=row.latest_result_version,
+                results_published_at=row.results_published_at,
                 created_at=row.created_at,
                 updated_at=row.updated_at,
                 draft_questions=(),
@@ -314,6 +333,8 @@ class SqlAssessmentRepository:
             published_version_id=row.published_version_id,
             published_at=row.published_at,
             withdrawn_at=row.withdrawn_at,
+            latest_result_version=row.latest_result_version,
+            results_published_at=row.results_published_at,
             created_at=row.created_at,
             updated_at=row.updated_at,
             draft_questions=_parse_teacher_questions(row.draft_questions),
@@ -763,3 +784,596 @@ class SqlAssessmentRepository:
         row.updated_at = now
         self.session.flush()
         return self._attempt_dto(row, ver, now)
+
+    def _finalize_expired_attempts_for_assessment(
+        self, tenant_id: UUID, assessment_id: UUID, now: datetime
+    ) -> None:
+        in_prog = self.session.scalars(
+            select(OfficialAssessmentAttempt).where(
+                OfficialAssessmentAttempt.tenant_id == tenant_id,
+                OfficialAssessmentAttempt.assessment_id == assessment_id,
+                OfficialAssessmentAttempt.status == "in_progress",
+                OfficialAssessmentAttempt.expires_at.is_not(None),
+                OfficialAssessmentAttempt.expires_at <= now,
+            )
+        ).all()
+        for att in in_prog:
+            att.status = "expired"
+            att.updated_at = now
+        if in_prog:
+            self.session.flush()
+
+    def _compute_question_evals(
+        self,
+        ver: OfficialAssessmentVersion,
+        attempt: OfficialAssessmentAttempt,
+        existing_eval: OfficialAttemptEvaluation | None,
+    ) -> tuple[list[QuestionEvaluationDetail], EvaluationStatus, Decimal, Decimal]:
+        questions = _parse_teacher_questions(ver.questions_snapshot)
+        resp_map = attempt.responses or {}
+        saved_q_evals = (
+            dict(existing_eval.question_evaluations)
+            if existing_eval and existing_eval.question_evaluations
+            else {}
+        )
+        details: list[QuestionEvaluationDetail] = []
+        awarded_sum = Decimal(0)
+        max_sum = Decimal(0)
+        all_manual_graded = True
+        any_manual_graded = False
+        has_manual_questions = False
+
+        for q in sorted(questions, key=lambda item: item.order_index):
+            q_max = Decimal(str(q.marks)).quantize(Decimal("0.01"))
+            max_sum += q_max
+            r = resp_map.get(q.question_id) or {}
+            sel_opt = r.get("selected_option_id")
+            txt_resp = r.get("text_response")
+            saved = saved_q_evals.get(q.question_id) or {}
+            feedback = str(saved["feedback"]) if saved.get("feedback") else None
+
+            if q.question_type == "mcq":
+                is_correct = bool(sel_opt and q.correct_option_id and sel_opt == q.correct_option_id)
+                q_awarded = q_max if is_correct else Decimal(0)
+                awarded_sum += q_awarded
+                details.append(
+                    QuestionEvaluationDetail(
+                        question_id=q.question_id,
+                        order_index=q.order_index,
+                        question_type=q.question_type,
+                        prompt=q.prompt,
+                        max_marks=float(q_max),
+                        options=q.options,
+                        correct_option_id=q.correct_option_id,
+                        answer_key=q.answer_key,
+                        selected_option_id=sel_opt,
+                        text_response=txt_resp,
+                        awarded_marks=float(q_awarded),
+                        feedback=feedback,
+                        is_auto_scored=True,
+                    )
+                )
+            else:
+                has_manual_questions = True
+                raw_awarded = saved.get("awarded_marks")
+                if raw_awarded is not None:
+                    q_awarded = Decimal(str(raw_awarded)).quantize(Decimal("0.01"))
+                    awarded_sum += q_awarded
+                    any_manual_graded = True
+                    awarded_float: float | None = float(q_awarded)
+                else:
+                    all_manual_graded = False
+                    awarded_float = None
+                details.append(
+                    QuestionEvaluationDetail(
+                        question_id=q.question_id,
+                        order_index=q.order_index,
+                        question_type=q.question_type,
+                        prompt=q.prompt,
+                        max_marks=float(q_max),
+                        options=(),
+                        correct_option_id=None,
+                        answer_key=q.answer_key,
+                        selected_option_id=sel_opt,
+                        text_response=txt_resp,
+                        awarded_marks=awarded_float,
+                        feedback=feedback,
+                        is_auto_scored=False,
+                    )
+                )
+
+        if attempt.status == "in_progress":
+            ev_status: EvaluationStatus = "pending"
+        elif not has_manual_questions or all_manual_graded:
+            ev_status = "completed"
+        elif any_manual_graded:
+            ev_status = "in_progress"
+        else:
+            ev_status = "pending"
+
+        return (
+            details,
+            ev_status,
+            awarded_sum.quantize(Decimal("0.01")),
+            max_sum.quantize(Decimal("0.01")),
+        )
+
+    def _is_closed_for_results(
+        self, assessment: OfficialAssessment, now: datetime
+    ) -> bool:
+        if assessment.status == "withdrawn":
+            return True
+        return bool(
+            assessment.available_until is not None and now >= assessment.available_until
+        )
+
+    def get_evaluation_dashboard(
+        self, context: TenantContext, assessment_id: UUID
+    ) -> AssessmentEvaluationDashboardResponse:
+        from ..institution.public import student_labels_for_users
+
+        now = datetime.now(UTC)
+        assessment = self._require_assessment(context.tenant_id, assessment_id)
+        self._finalize_expired_attempts_for_assessment(
+            context.tenant_id, assessment_id, now
+        )
+
+        attempts = self.session.scalars(
+            select(OfficialAssessmentAttempt)
+            .where(
+                OfficialAssessmentAttempt.tenant_id == context.tenant_id,
+                OfficialAssessmentAttempt.assessment_id == assessment_id,
+            )
+            .order_by(OfficialAssessmentAttempt.started_at.asc())
+        ).all()
+        evals = self.session.scalars(
+            select(OfficialAttemptEvaluation).where(
+                OfficialAttemptEvaluation.tenant_id == context.tenant_id,
+                OfficialAttemptEvaluation.assessment_id == assessment_id,
+            )
+        ).all()
+        eval_by_attempt = {e.attempt_id: e for e in evals}
+
+        ver_ids = list({a.version_id for a in attempts})
+        vers = (
+            self.session.scalars(
+                select(OfficialAssessmentVersion).where(
+                    OfficialAssessmentVersion.tenant_id == context.tenant_id,
+                    OfficialAssessmentVersion.id.in_(ver_ids),
+                )
+            ).all()
+            if ver_ids
+            else []
+        )
+        ver_map = {v.id: v for v in vers}
+
+        labels = student_labels_for_users(
+            self.session,
+            context.tenant_id,
+            [a.student_user_id for a in attempts],
+        )
+
+        summaries: list[AttemptEvaluationSummary] = []
+        completed_count = 0
+        in_progress_count = 0
+        for att in attempts:
+            if att.status == "in_progress":
+                in_progress_count += 1
+            ver = ver_map[att.version_id]
+            _, ev_status, awarded_total, max_total = self._compute_question_evals(
+                ver, att, eval_by_attempt.get(att.id)
+            )
+            if ev_status == "completed":
+                completed_count += 1
+            s_name, s_roll = labels.get(att.student_user_id, ("Student", None))
+            summaries.append(
+                AttemptEvaluationSummary(
+                    attempt_id=att.id,
+                    student_user_id=att.student_user_id,
+                    student_name=s_name,
+                    roll_number=s_roll,
+                    attempt_status=att.status,  # type: ignore[arg-type]
+                    version_number=att.version_number,
+                    started_at=att.started_at,
+                    submitted_at=att.submitted_at,
+                    evaluation_status=ev_status,
+                    awarded_total_marks=float(awarded_total),
+                    max_total_marks=float(max_total),
+                )
+            )
+
+        is_closed = self._is_closed_for_results(assessment, now)
+        block_reason: str | None = None
+        if not is_closed:
+            block_reason = "Assessment must be closed or past its availability deadline before publishing results."
+        elif not attempts:
+            block_reason = "No student submissions or expired attempts exist yet."
+        elif in_progress_count > 0:
+            block_reason = "Some student attempts are still in progress."
+        elif completed_count < len(attempts):
+            block_reason = "Complete manual grading for all submitted/expired attempts before publishing."
+
+        return AssessmentEvaluationDashboardResponse(
+            assessment_id=assessment.id,
+            title=assessment.title,
+            assessment_status=assessment.status,  # type: ignore[arg-type]
+            available_until=assessment.available_until,
+            is_closed_for_results=is_closed,
+            latest_result_version=assessment.latest_result_version,
+            results_published_at=assessment.results_published_at,
+            total_attempts=len(attempts),
+            completed_evaluations=completed_count,
+            in_progress_attempts=in_progress_count,
+            can_publish_results=block_reason is None,
+            publish_block_reason=block_reason,
+            attempts=tuple(summaries),
+        )
+
+    def get_attempt_evaluation(
+        self, context: TenantContext, attempt_id: UUID
+    ) -> AttemptEvaluationDetail:
+        from ..institution.public import student_labels_for_users
+
+        now = datetime.now(UTC)
+        att = self.session.scalar(
+            select(OfficialAssessmentAttempt).where(
+                OfficialAssessmentAttempt.tenant_id == context.tenant_id,
+                OfficialAssessmentAttempt.id == attempt_id,
+            )
+        )
+        if att is None:
+            raise AccessError(404, "attempt_not_found", "Assessment attempt was not found")
+        if (
+            att.status == "in_progress"
+            and att.expires_at is not None
+            and now > att.expires_at
+        ):
+            att.status = "expired"
+            att.updated_at = now
+            self.session.flush()
+
+        assessment = self._require_assessment(context.tenant_id, att.assessment_id)
+        ver = self._require_version(context.tenant_id, att.version_id)
+        existing_eval = self.session.scalar(
+            select(OfficialAttemptEvaluation).where(
+                OfficialAttemptEvaluation.tenant_id == context.tenant_id,
+                OfficialAttemptEvaluation.attempt_id == att.id,
+            )
+        )
+        details, ev_status, awarded_total, max_total = self._compute_question_evals(
+            ver, att, existing_eval
+        )
+        labels = student_labels_for_users(
+            self.session, context.tenant_id, [att.student_user_id]
+        )
+        s_name, s_roll = labels.get(att.student_user_id, ("Student", None))
+        return AttemptEvaluationDetail(
+            attempt_id=att.id,
+            assessment_id=att.assessment_id,
+            student_user_id=att.student_user_id,
+            student_name=s_name,
+            roll_number=s_roll,
+            attempt_status=att.status,  # type: ignore[arg-type]
+            version_number=att.version_number,
+            evaluation_status=ev_status,
+            awarded_total_marks=float(awarded_total),
+            max_total_marks=float(max_total),
+            overall_feedback=existing_eval.overall_feedback if existing_eval else None,
+            latest_result_version=assessment.latest_result_version,
+            questions=tuple(details),
+        )
+
+    def save_attempt_evaluation(
+        self,
+        context: TenantContext,
+        attempt_id: UUID,
+        req: AttemptEvaluationSaveRequest,
+    ) -> AttemptEvaluationDetail:
+        now = datetime.now(UTC)
+        att = self.session.scalar(
+            select(OfficialAssessmentAttempt).where(
+                OfficialAssessmentAttempt.tenant_id == context.tenant_id,
+                OfficialAssessmentAttempt.id == attempt_id,
+            )
+        )
+        if att is None:
+            raise AccessError(404, "attempt_not_found", "Assessment attempt was not found")
+        if (
+            att.status == "in_progress"
+            and att.expires_at is not None
+            and now > att.expires_at
+        ):
+            att.status = "expired"
+            att.updated_at = now
+            self.session.flush()
+        if att.status == "in_progress":
+            raise AccessError(
+                409,
+                "attempt_still_in_progress",
+                "Cannot evaluate an attempt while the student is still taking it",
+            )
+
+        assessment = self._require_assessment(context.tenant_id, att.assessment_id)
+        ver = self._require_version(context.tenant_id, att.version_id)
+        questions = {q.question_id: q for q in _parse_teacher_questions(ver.questions_snapshot)}
+
+        existing_eval = self.session.scalar(
+            select(OfficialAttemptEvaluation).where(
+                OfficialAttemptEvaluation.tenant_id == context.tenant_id,
+                OfficialAttemptEvaluation.attempt_id == att.id,
+            )
+        )
+        prev_total = existing_eval.awarded_total_marks if existing_eval else None
+        q_evals: dict[str, dict[str, object]] = (
+            dict(existing_eval.question_evaluations)
+            if existing_eval and existing_eval.question_evaluations
+            else {}
+        )
+
+        for qid, q_in in req.question_marks.items():
+            q_def = questions.get(qid)
+            if q_def is None:
+                raise AccessError(
+                    422,
+                    "unknown_question_id",
+                    f"Question '{qid}' does not belong to this assessment version",
+                )
+            if q_def.question_type == "mcq":
+                # MCQs are strictly auto-scored deterministically; only feedback may be recorded
+                q_evals[qid] = {
+                    "feedback": q_in.feedback.strip() if q_in.feedback else None,
+                    "is_auto_scored": True,
+                }
+            else:
+                if q_in.awarded_marks > q_def.marks:
+                    raise AccessError(
+                        422,
+                        "marks_exceed_maximum",
+                        f"Awarded marks ({q_in.awarded_marks}) cannot exceed question maximum ({q_def.marks})",
+                    )
+                q_evals[qid] = {
+                    "awarded_marks": float(Decimal(str(q_in.awarded_marks)).quantize(Decimal("0.01"))),
+                    "feedback": q_in.feedback.strip() if q_in.feedback else None,
+                    "is_auto_scored": False,
+                }
+
+        if existing_eval is None:
+            existing_eval = OfficialAttemptEvaluation(
+                tenant_id=context.tenant_id,
+                id=uuid4(),
+                attempt_id=att.id,
+                assessment_id=att.assessment_id,
+                offering_id=att.offering_id,
+                student_user_id=att.student_user_id,
+                evaluated_by_user_id=context.actor_id,
+                question_evaluations=q_evals,
+                overall_feedback=req.overall_feedback.strip() if req.overall_feedback else None,
+                created_at=now,
+                updated_at=now,
+            )
+            self.session.add(existing_eval)
+        else:
+            existing_eval.evaluated_by_user_id = context.actor_id
+            existing_eval.question_evaluations = q_evals
+            if "overall_feedback" in req.model_fields_set:
+                existing_eval.overall_feedback = (
+                    req.overall_feedback.strip() if req.overall_feedback else None
+                )
+            existing_eval.updated_at = now
+
+        _, ev_status, awarded_total, max_total = self._compute_question_evals(
+            ver, att, existing_eval
+        )
+        existing_eval.evaluation_status = ev_status
+        existing_eval.awarded_total_marks = awarded_total
+        existing_eval.max_total_marks = max_total
+
+        if assessment.latest_result_version > 0 and prev_total != awarded_total:
+            if not (req.correction_reason or "").strip():
+                raise AccessError(
+                    422,
+                    "correction_reason_required",
+                    "A correction reason is required when modifying marks after results have been published",
+                )
+            audit_action = "post_publish_correction"
+        else:
+            audit_action = "evaluation_saved"
+
+        self.session.add(
+            OfficialEvaluationAuditLog(
+                tenant_id=context.tenant_id,
+                id=uuid4(),
+                assessment_id=att.assessment_id,
+                attempt_id=att.id,
+                actor_user_id=context.actor_id,
+                action=audit_action,
+                reason=req.correction_reason.strip() if req.correction_reason else None,
+                previous_total_marks=prev_total,
+                new_total_marks=awarded_total,
+                created_at=now,
+            )
+        )
+        self.session.flush()
+        return self.get_attempt_evaluation(context, att.id)
+
+    def publish_results(
+        self,
+        context: TenantContext,
+        assessment_id: UUID,
+        req: ResultPublishRequest,
+    ) -> ResultPublicationSummary:
+        now = datetime.now(UTC)
+        assessment = self._require_assessment(context.tenant_id, assessment_id)
+        self._finalize_expired_attempts_for_assessment(
+            context.tenant_id, assessment_id, now
+        )
+        if not self._is_closed_for_results(assessment, now):
+            raise AccessError(
+                409,
+                "assessment_still_open",
+                "Results can only be published after the assessment is closed or its availability window has ended",
+            )
+        if assessment.latest_result_version > 0 and not (req.correction_reason or "").strip():
+            raise AccessError(
+                422,
+                "correction_reason_required",
+                "A correction reason is required when publishing a revised result version",
+            )
+
+        attempts = self.session.scalars(
+            select(OfficialAssessmentAttempt).where(
+                OfficialAssessmentAttempt.tenant_id == context.tenant_id,
+                OfficialAssessmentAttempt.assessment_id == assessment_id,
+            )
+        ).all()
+        if not attempts:
+            raise AccessError(
+                409,
+                "no_attempts_to_publish",
+                "Cannot publish results when no student attempts exist",
+            )
+        if any(a.status == "in_progress" for a in attempts):
+            raise AccessError(
+                409,
+                "evaluation_incomplete",
+                "Cannot publish results while student attempts are still in progress",
+            )
+
+        evals = self.session.scalars(
+            select(OfficialAttemptEvaluation).where(
+                OfficialAttemptEvaluation.tenant_id == context.tenant_id,
+                OfficialAttemptEvaluation.assessment_id == assessment_id,
+            )
+        ).all()
+        eval_by_attempt = {e.attempt_id: e for e in evals}
+        ver_ids = list({a.version_id for a in attempts})
+        vers = self.session.scalars(
+            select(OfficialAssessmentVersion).where(
+                OfficialAssessmentVersion.tenant_id == context.tenant_id,
+                OfficialAssessmentVersion.id.in_(ver_ids),
+            )
+        ).all()
+        ver_map = {v.id: v for v in vers}
+
+        snapshot: dict[str, dict[str, object]] = {}
+        for att in attempts:
+            ver = ver_map[att.version_id]
+            existing_eval = eval_by_attempt.get(att.id)
+            details, ev_status, awarded_total, max_total = self._compute_question_evals(
+                ver, att, existing_eval
+            )
+            if ev_status != "completed":
+                raise AccessError(
+                    409,
+                    "evaluation_incomplete",
+                    "All short-answer and descriptive questions must be graded before publishing results",
+                )
+            snapshot[str(att.student_user_id)] = {
+                "attempt_id": str(att.id),
+                "awarded_total_marks": float(awarded_total),
+                "max_total_marks": float(max_total),
+                "overall_feedback": existing_eval.overall_feedback if existing_eval else None,
+                "questions": [
+                    {
+                        "question_id": d.question_id,
+                        "order_index": d.order_index,
+                        "question_type": d.question_type,
+                        "prompt": d.prompt,
+                        "max_marks": d.max_marks,
+                        "awarded_marks": d.awarded_marks,
+                        "feedback": d.feedback,
+                        "selected_option_id": d.selected_option_id,
+                        "text_response": d.text_response,
+                        "options": [o.model_dump(mode="json") for o in d.options],
+                    }
+                    for d in details
+                ],
+            }
+
+        next_ver = assessment.latest_result_version + 1
+        pub_id = uuid4()
+        pub = OfficialAssessmentResultPublication(
+            tenant_id=context.tenant_id,
+            id=pub_id,
+            assessment_id=assessment.id,
+            offering_id=assessment.offering_id,
+            version_number=next_ver,
+            published_by_user_id=context.actor_id,
+            correction_reason=req.correction_reason.strip() if req.correction_reason else None,
+            results_snapshot=snapshot,
+            created_at=now,
+        )
+        self.session.add(pub)
+        assessment.latest_result_version = next_ver
+        assessment.results_published_at = now
+        assessment.updated_at = now
+        self.session.add(
+            OfficialEvaluationAuditLog(
+                tenant_id=context.tenant_id,
+                id=uuid4(),
+                assessment_id=assessment.id,
+                attempt_id=None,
+                actor_user_id=context.actor_id,
+                action="results_published",
+                reason=req.correction_reason.strip() if req.correction_reason else None,
+                previous_total_marks=None,
+                new_total_marks=None,
+                created_at=now,
+            )
+        )
+        self.session.flush()
+        return ResultPublicationSummary(
+            publication_id=pub_id,
+            version_number=next_ver,
+            published_by_user_id=context.actor_id,
+            correction_reason=pub.correction_reason,
+            student_count=len(snapshot),
+            created_at=now,
+        )
+
+    def get_my_published_result(
+        self, context: TenantContext, assessment_id: UUID
+    ) -> StudentPublishedResultDetail:
+        assessment = self._require_assessment(context.tenant_id, assessment_id)
+        if assessment.latest_result_version <= 0:
+            raise AccessError(
+                404,
+                "results_not_published",
+                "Results for this assessment have not been published yet",
+            )
+        pub = self.session.scalar(
+            select(OfficialAssessmentResultPublication).where(
+                OfficialAssessmentResultPublication.tenant_id == context.tenant_id,
+                OfficialAssessmentResultPublication.assessment_id == assessment_id,
+                OfficialAssessmentResultPublication.version_number
+                == assessment.latest_result_version,
+            )
+        )
+        if pub is None:
+            raise AccessError(
+                404,
+                "results_not_published",
+                "Published result version was not found",
+            )
+        entry = (pub.results_snapshot or {}).get(str(context.actor_id))
+        if entry is None:
+            raise AccessError(
+                404,
+                "result_not_found",
+                "No published result is available for your account",
+            )
+        q_views = tuple(
+            StudentQuestionResultView.model_validate(q)
+            for q in entry.get("questions", [])  # type: ignore[union-attr]
+        )
+        return StudentPublishedResultDetail(
+            assessment_id=assessment.id,
+            title=assessment.title,
+            kind=assessment.kind,  # type: ignore[arg-type]
+            result_version=pub.version_number,
+            published_at=pub.created_at,
+            awarded_total_marks=float(entry["awarded_total_marks"]),  # type: ignore[arg-type]
+            max_total_marks=float(entry["max_total_marks"]),  # type: ignore[arg-type]
+            overall_feedback=entry.get("overall_feedback"),  # type: ignore[arg-type]
+            questions=q_views,
+        )

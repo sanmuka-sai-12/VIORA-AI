@@ -265,6 +265,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/assessment-attempts/{attempt_id}/evaluation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Attempt Evaluation */
+        get: operations["get_attempt_evaluation_api_v1_tenants__tenant_id__assessment_attempts__attempt_id__evaluation_get"];
+        /** Save Attempt Evaluation */
+        put: operations["save_attempt_evaluation_api_v1_tenants__tenant_id__assessment_attempts__attempt_id__evaluation_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/assessment-attempts/{attempt_id}/responses": {
         parameters: {
             query?: never;
@@ -335,6 +353,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/assessments/{assessment_id}/evaluations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Assessment Evaluations */
+        get: operations["get_assessment_evaluations_api_v1_tenants__tenant_id__assessments__assessment_id__evaluations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/assessments/{assessment_id}/my-attempt": {
         parameters: {
             query?: never;
@@ -344,6 +379,23 @@ export interface paths {
         };
         /** Get My Assessment Attempt */
         get: operations["get_my_assessment_attempt_api_v1_tenants__tenant_id__assessments__assessment_id__my_attempt_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/assessments/{assessment_id}/my-result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get My Assessment Result */
+        get: operations["get_my_assessment_result_api_v1_tenants__tenant_id__assessments__assessment_id__my_result_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -363,6 +415,23 @@ export interface paths {
         put?: never;
         /** Publish Assessment */
         post: operations["publish_assessment_api_v1_tenants__tenant_id__assessments__assessment_id__publish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/assessments/{assessment_id}/results/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish Assessment Results */
+        post: operations["publish_assessment_results_api_v1_tenants__tenant_id__assessments__assessment_id__results_publish_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2226,6 +2295,44 @@ export interface components {
              */
             version_id: string;
         };
+        /** AssessmentEvaluationDashboardResponse */
+        AssessmentEvaluationDashboardResponse: {
+            /**
+             * Assessment Id
+             * Format: uuid
+             */
+            assessment_id: string;
+            /**
+             * Assessment Status
+             * @enum {string}
+             */
+            assessment_status: "draft" | "published" | "withdrawn";
+            /**
+             * Attempts
+             * @default []
+             */
+            attempts: components["schemas"]["AttemptEvaluationSummary"][];
+            /** Available Until */
+            available_until?: string | null;
+            /** Can Publish Results */
+            can_publish_results: boolean;
+            /** Completed Evaluations */
+            completed_evaluations: number;
+            /** In Progress Attempts */
+            in_progress_attempts: number;
+            /** Is Closed For Results */
+            is_closed_for_results: boolean;
+            /** Latest Result Version */
+            latest_result_version: number;
+            /** Publish Block Reason */
+            publish_block_reason?: string | null;
+            /** Results Published At */
+            results_published_at?: string | null;
+            /** Title */
+            title: string;
+            /** Total Attempts */
+            total_attempts: number;
+        };
         /** AssessmentQuestionInput */
         AssessmentQuestionInput: {
             /** Answer Key */
@@ -2360,6 +2467,104 @@ export interface components {
              * Format: uuid
              */
             user_id: string;
+        };
+        /** AttemptEvaluationDetail */
+        AttemptEvaluationDetail: {
+            /**
+             * Assessment Id
+             * Format: uuid
+             */
+            assessment_id: string;
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            /**
+             * Attempt Status
+             * @enum {string}
+             */
+            attempt_status: "in_progress" | "submitted" | "expired";
+            /** Awarded Total Marks */
+            awarded_total_marks: number;
+            /**
+             * Evaluation Status
+             * @enum {string}
+             */
+            evaluation_status: "pending" | "in_progress" | "completed";
+            /** Latest Result Version */
+            latest_result_version: number;
+            /** Max Total Marks */
+            max_total_marks: number;
+            /** Overall Feedback */
+            overall_feedback?: string | null;
+            /**
+             * Questions
+             * @default []
+             */
+            questions: components["schemas"]["QuestionEvaluationDetail"][];
+            /** Roll Number */
+            roll_number?: string | null;
+            /** Student Name */
+            student_name: string;
+            /**
+             * Student User Id
+             * Format: uuid
+             */
+            student_user_id: string;
+            /** Version Number */
+            version_number: number;
+        };
+        /** AttemptEvaluationSaveRequest */
+        AttemptEvaluationSaveRequest: {
+            /** Correction Reason */
+            correction_reason?: string | null;
+            /** Overall Feedback */
+            overall_feedback?: string | null;
+            /** Question Marks */
+            question_marks?: {
+                [key: string]: components["schemas"]["QuestionEvaluationInput"];
+            };
+        };
+        /** AttemptEvaluationSummary */
+        AttemptEvaluationSummary: {
+            /**
+             * Attempt Id
+             * Format: uuid
+             */
+            attempt_id: string;
+            /**
+             * Attempt Status
+             * @enum {string}
+             */
+            attempt_status: "in_progress" | "submitted" | "expired";
+            /** Awarded Total Marks */
+            awarded_total_marks: number;
+            /**
+             * Evaluation Status
+             * @enum {string}
+             */
+            evaluation_status: "pending" | "in_progress" | "completed";
+            /** Max Total Marks */
+            max_total_marks: number;
+            /** Roll Number */
+            roll_number?: string | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Student Name */
+            student_name: string;
+            /**
+             * Student User Id
+             * Format: uuid
+             */
+            student_user_id: string;
+            /** Submitted At */
+            submitted_at?: string | null;
+            /** Version Number */
+            version_number: number;
         };
         /** AuthenticatedUser */
         AuthenticatedUser: {
@@ -5026,6 +5231,11 @@ export interface components {
             /** Latest Published Version */
             latest_published_version: number;
             /**
+             * Latest Result Version
+             * @default 0
+             */
+            latest_result_version: number;
+            /**
              * Offering Id
              * Format: uuid
              */
@@ -5039,6 +5249,8 @@ export interface components {
             published_questions: (components["schemas"]["AssessmentQuestionStudentView"] | components["schemas"]["AssessmentQuestionInput"])[];
             /** Published Version Id */
             published_version_id?: string | null;
+            /** Results Published At */
+            results_published_at?: string | null;
             /**
              * Status
              * @enum {string}
@@ -5097,6 +5309,11 @@ export interface components {
             /** Latest Published Version */
             latest_published_version: number;
             /**
+             * Latest Result Version
+             * @default 0
+             */
+            latest_result_version: number;
+            /**
              * Offering Id
              * Format: uuid
              */
@@ -5105,6 +5322,8 @@ export interface components {
             published_at?: string | null;
             /** Question Count */
             question_count: number;
+            /** Results Published At */
+            results_published_at?: string | null;
             /**
              * Status
              * @enum {string}
@@ -6590,6 +6809,80 @@ export interface components {
             /** Validation Ms */
             validation_ms: number;
         };
+        /** QuestionEvaluationDetail */
+        QuestionEvaluationDetail: {
+            /** Answer Key */
+            answer_key?: string | null;
+            /** Awarded Marks */
+            awarded_marks?: number | null;
+            /** Correct Option Id */
+            correct_option_id?: string | null;
+            /** Feedback */
+            feedback?: string | null;
+            /**
+             * Is Auto Scored
+             * @default false
+             */
+            is_auto_scored: boolean;
+            /** Max Marks */
+            max_marks: number;
+            /**
+             * Options
+             * @default []
+             */
+            options: components["schemas"]["McqOptionInput"][];
+            /** Order Index */
+            order_index: number;
+            /** Prompt */
+            prompt: string;
+            /** Question Id */
+            question_id: string;
+            /**
+             * Question Type
+             * @enum {string}
+             */
+            question_type: "mcq" | "short_answer" | "descriptive";
+            /** Selected Option Id */
+            selected_option_id?: string | null;
+            /** Text Response */
+            text_response?: string | null;
+        };
+        /** QuestionEvaluationInput */
+        QuestionEvaluationInput: {
+            /** Awarded Marks */
+            awarded_marks: number;
+            /** Feedback */
+            feedback?: string | null;
+        };
+        /** ResultPublicationSummary */
+        ResultPublicationSummary: {
+            /** Correction Reason */
+            correction_reason?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Publication Id
+             * Format: uuid
+             */
+            publication_id: string;
+            /**
+             * Published By User Id
+             * Format: uuid
+             */
+            published_by_user_id: string;
+            /** Student Count */
+            student_count: number;
+            /** Version Number */
+            version_number: number;
+        };
+        /** ResultPublishRequest */
+        ResultPublishRequest: {
+            /** Correction Reason */
+            correction_reason?: string | null;
+        };
         /** RetrievedEvidenceChunk */
         RetrievedEvidenceChunk: {
             /** Chunk Id */
@@ -7320,8 +7613,76 @@ export interface components {
             /** Semester Id */
             semester_id?: string | null;
         };
+        /**
+         * StudentPublishedResultDetail
+         * @description Student-safe published result; never exposes class rankings or answer keys.
+         */
+        StudentPublishedResultDetail: {
+            /**
+             * Assessment Id
+             * Format: uuid
+             */
+            assessment_id: string;
+            /** Awarded Total Marks */
+            awarded_total_marks: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "quiz" | "examination";
+            /** Max Total Marks */
+            max_total_marks: number;
+            /** Overall Feedback */
+            overall_feedback?: string | null;
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+            /**
+             * Questions
+             * @default []
+             */
+            questions: components["schemas"]["StudentQuestionResultView"][];
+            /** Result Version */
+            result_version: number;
+            /** Title */
+            title: string;
+        };
         /** StudentQuestionResponse */
         StudentQuestionResponse: {
+            /** Selected Option Id */
+            selected_option_id?: string | null;
+            /** Text Response */
+            text_response?: string | null;
+        };
+        /**
+         * StudentQuestionResultView
+         * @description Student-safe published question result; never exposes answer keys.
+         */
+        StudentQuestionResultView: {
+            /** Awarded Marks */
+            awarded_marks: number;
+            /** Feedback */
+            feedback?: string | null;
+            /** Max Marks */
+            max_marks: number;
+            /**
+             * Options
+             * @default []
+             */
+            options: components["schemas"]["McqOptionInput"][];
+            /** Order Index */
+            order_index: number;
+            /** Prompt */
+            prompt: string;
+            /** Question Id */
+            question_id: string;
+            /**
+             * Question Type
+             * @enum {string}
+             */
+            question_type: "mcq" | "short_answer" | "descriptive";
             /** Selected Option Id */
             selected_option_id?: string | null;
             /** Text Response */
@@ -9472,6 +9833,182 @@ export interface operations {
             };
         };
     };
+    get_attempt_evaluation_api_v1_tenants__tenant_id__assessment_attempts__attempt_id__evaluation_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                attempt_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttemptEvaluationDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    save_attempt_evaluation_api_v1_tenants__tenant_id__assessment_attempts__attempt_id__evaluation_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                attempt_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AttemptEvaluationSaveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AttemptEvaluationDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     autosave_assessment_attempt_api_v1_tenants__tenant_id__assessment_attempts__attempt_id__responses_patch: {
         parameters: {
             query?: never;
@@ -9998,6 +10535,92 @@ export interface operations {
             };
         };
     };
+    get_assessment_evaluations_api_v1_tenants__tenant_id__assessments__assessment_id__evaluations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                assessment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssessmentEvaluationDashboardResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     get_my_assessment_attempt_api_v1_tenants__tenant_id__assessments__assessment_id__my_attempt_get: {
         parameters: {
             query?: never;
@@ -10084,6 +10707,92 @@ export interface operations {
             };
         };
     };
+    get_my_assessment_result_api_v1_tenants__tenant_id__assessments__assessment_id__my_result_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                assessment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentPublishedResultDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     publish_assessment_api_v1_tenants__tenant_id__assessments__assessment_id__publish_post: {
         parameters: {
             query?: never;
@@ -10103,6 +10812,96 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OfficialAssessmentDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    publish_assessment_results_api_v1_tenants__tenant_id__assessments__assessment_id__results_publish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                assessment_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResultPublishRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultPublicationSummary"];
                 };
             };
             /** @description Unauthorized */

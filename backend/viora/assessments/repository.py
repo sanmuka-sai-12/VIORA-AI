@@ -1,26 +1,36 @@
 """Repository and authorization directory for official classroom assessments."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from ..contracts import TenantContext
 from ..security import AccessError
-from .models import OfficialAssessment, OfficialAssessmentVersion
+from .models import (
+    OfficialAssessment,
+    OfficialAssessmentAttempt,
+    OfficialAssessmentVersion,
+)
 from .schemas import (
     AssessmentAccessInfo,
     AssessmentQuestionInput,
     AssessmentQuestionStudentView,
+    AttemptAccessInfo,
     McqOptionInput,
     OfficialAssessmentCreateRequest,
     OfficialAssessmentDetail,
     OfficialAssessmentSummary,
     OfficialAssessmentUpdateRequest,
     OfficialAssessmentVersionSummary,
+    OfficialAttemptDetail,
+    OfficialAttemptSaveRequest,
+    OfficialAttemptSubmitRequest,
+    StudentQuestionResponse,
 )
 
 
@@ -88,6 +98,25 @@ class SqlAssessmentDirectory:
         return AssessmentAccessInfo(
             assessment_id=row.id,
             offering_id=row.offering_id,
+            status=row.status,  # type: ignore[arg-type]
+        )
+
+    def attempt_access_info(
+        self, tenant_id: UUID, attempt_id: UUID
+    ) -> AttemptAccessInfo | None:
+        row = self.session.scalar(
+            select(OfficialAssessmentAttempt).where(
+                OfficialAssessmentAttempt.tenant_id == tenant_id,
+                OfficialAssessmentAttempt.id == attempt_id,
+            )
+        )
+        if row is None:
+            return None
+        return AttemptAccessInfo(
+            attempt_id=row.id,
+            assessment_id=row.assessment_id,
+            offering_id=row.offering_id,
+            student_user_id=row.student_user_id,
             status=row.status,  # type: ignore[arg-type]
         )
 
@@ -452,3 +481,285 @@ class SqlAssessmentRepository:
         self.session.delete(row)
         self.session.flush()
         return True
+
+    def _require_attempt(
+        self, context: TenantContext, attempt_id: UUID
+    ) -> OfficialAssessmentAttempt:
+        row = self.session.scalar(
+            select(OfficialAssessmentAttempt).where(
+                OfficialAssessmentAttempt.tenant_id == context.tenant_id,
+                OfficialAssessmentAttempt.id == attempt_id,
+                OfficialAssessmentAttempt.student_user_id == context.actor_id,
+            )
+        )
+        if row is None:
+            raise AccessError(
+                404, "attempt_not_found", "Assessment attempt was not found"
+            )
+        return row
+
+    def _require_version(
+        self, tenant_id: UUID, version_id: UUID
+    ) -> OfficialAssessmentVersion:
+        ver = self.session.scalar(
+            select(OfficialAssessmentVersion).where(
+                OfficialAssessmentVersion.tenant_id == tenant_id,
+                OfficialAssessmentVersion.id == version_id,
+            )
+        )
+        if ver is None:
+            raise AccessError(
+                404, "assessment_version_not_found", "Published assessment version was not found"
+            )
+        return ver
+
+    def _attempt_dto(
+        self,
+        row: OfficialAssessmentAttempt,
+        ver: OfficialAssessmentVersion,
+        now: datetime,
+    ) -> OfficialAttemptDetail:
+        if (
+            row.status == "in_progress"
+            and row.expires_at is not None
+            and now > row.expires_at
+        ):
+            row.status = "expired"
+            row.updated_at = now
+            self.session.flush()
+
+        remaining: int | None = None
+        if row.expires_at is not None:
+            if row.status == "in_progress":
+                remaining = max(0, int((row.expires_at - now).total_seconds()))
+            else:
+                remaining = 0
+
+        parsed_responses = {
+            qid: StudentQuestionResponse.model_validate(val)
+            for qid, val in (row.responses or {}).items()
+        }
+        return OfficialAttemptDetail(
+            attempt_id=row.id,
+            assessment_id=row.assessment_id,
+            version_id=row.version_id,
+            version_number=row.version_number,
+            offering_id=row.offering_id,
+            kind=ver.kind,  # type: ignore[arg-type]
+            title=ver.title,
+            instructions=ver.instructions,
+            duration_minutes=ver.duration_minutes,
+            available_from=ver.available_from,
+            available_until=ver.available_until,
+            total_marks=float(ver.total_marks),
+            status=row.status,  # type: ignore[arg-type]
+            started_at=row.started_at,
+            expires_at=row.expires_at,
+            server_now=now,
+            remaining_seconds=remaining,
+            submitted_at=row.submitted_at,
+            last_saved_at=row.last_saved_at,
+            questions=_project_student_questions(ver.questions_snapshot),
+            responses=parsed_responses,
+            marked_for_review=tuple(str(q) for q in (row.marked_for_review or ())),
+        )
+
+    def get_my_attempt(
+        self, context: TenantContext, assessment_id: UUID
+    ) -> OfficialAttemptDetail:
+        row = self.session.scalar(
+            select(OfficialAssessmentAttempt).where(
+                OfficialAssessmentAttempt.tenant_id == context.tenant_id,
+                OfficialAssessmentAttempt.assessment_id == assessment_id,
+                OfficialAssessmentAttempt.student_user_id == context.actor_id,
+            )
+        )
+        if row is None:
+            raise AccessError(
+                404, "attempt_not_found", "No attempt has been started for this assessment"
+            )
+        ver = self._require_version(context.tenant_id, row.version_id)
+        return self._attempt_dto(row, ver, datetime.now(UTC))
+
+    def start_attempt(
+        self, context: TenantContext, assessment_id: UUID
+    ) -> OfficialAttemptDetail:
+        now = datetime.now(UTC)
+        existing = self.session.scalar(
+            select(OfficialAssessmentAttempt).where(
+                OfficialAssessmentAttempt.tenant_id == context.tenant_id,
+                OfficialAssessmentAttempt.assessment_id == assessment_id,
+                OfficialAssessmentAttempt.student_user_id == context.actor_id,
+            )
+        )
+        if existing is not None:
+            ver = self._require_version(context.tenant_id, existing.version_id)
+            return self._attempt_dto(existing, ver, now)
+
+        assessment = self._require_assessment(context.tenant_id, assessment_id)
+        if assessment.status != "published" or assessment.published_version_id is None:
+            raise AccessError(
+                409,
+                "assessment_not_published",
+                "This assessment is not currently published",
+            )
+        ver = self._require_version(context.tenant_id, assessment.published_version_id)
+        if ver.available_from is not None and now < ver.available_from:
+            raise AccessError(
+                409,
+                "assessment_not_open",
+                "This assessment is not open yet",
+            )
+        if ver.available_until is not None and now >= ver.available_until:
+            raise AccessError(
+                409,
+                "assessment_closed",
+                "This assessment's availability window has closed",
+            )
+
+        candidates: list[datetime] = []
+        if ver.duration_minutes is not None:
+            candidates.append(now + timedelta(minutes=ver.duration_minutes))
+        if ver.available_until is not None:
+            candidates.append(ver.available_until)
+        expires_at = min(candidates) if candidates else None
+
+        stmt = (
+            pg_insert(OfficialAssessmentAttempt)
+            .values(
+                tenant_id=context.tenant_id,
+                id=uuid4(),
+                assessment_id=assessment.id,
+                version_id=ver.id,
+                offering_id=assessment.offering_id,
+                student_user_id=context.actor_id,
+                version_number=ver.version_number,
+                status="in_progress",
+                responses={},
+                marked_for_review=[],
+                started_at=now,
+                expires_at=expires_at,
+                submitted_at=None,
+                last_saved_at=now,
+                created_at=now,
+                updated_at=now,
+            )
+            .on_conflict_do_nothing(
+                constraint="uq_official_attempts_one_per_student"
+            )
+        )
+        self.session.execute(stmt)
+        self.session.flush()
+
+        row = self.session.scalar(
+            select(OfficialAssessmentAttempt).where(
+                OfficialAssessmentAttempt.tenant_id == context.tenant_id,
+                OfficialAssessmentAttempt.assessment_id == assessment_id,
+                OfficialAssessmentAttempt.student_user_id == context.actor_id,
+            )
+        )
+        assert row is not None
+        ver = self._require_version(context.tenant_id, row.version_id)
+        return self._attempt_dto(row, ver, now)
+
+    def get_attempt(
+        self, context: TenantContext, attempt_id: UUID
+    ) -> OfficialAttemptDetail:
+        row = self._require_attempt(context, attempt_id)
+        ver = self._require_version(context.tenant_id, row.version_id)
+        return self._attempt_dto(row, ver, datetime.now(UTC))
+
+    def _validate_mutable_attempt(
+        self,
+        context: TenantContext,
+        attempt_id: UUID,
+        now: datetime,
+    ) -> tuple[OfficialAssessmentAttempt, OfficialAssessmentVersion]:
+        row = self._require_attempt(context, attempt_id)
+        assessment = self._require_assessment(context.tenant_id, row.assessment_id)
+        if assessment.status != "published":
+            raise AccessError(
+                409,
+                "assessment_withdrawn",
+                "This assessment has been withdrawn and can no longer be modified",
+            )
+        if row.status == "submitted":
+            raise AccessError(
+                409,
+                "assessment_already_submitted",
+                "This assessment attempt has already been submitted",
+            )
+        if row.status == "expired" or (
+            row.expires_at is not None and now > row.expires_at
+        ):
+            raise AccessError(
+                409,
+                "attempt_expired",
+                "The deadline for this assessment attempt has passed",
+            )
+        ver = self._require_version(context.tenant_id, row.version_id)
+        return row, ver
+
+    def _filter_responses(
+        self,
+        ver: OfficialAssessmentVersion,
+        responses: dict[str, StudentQuestionResponse],
+    ) -> dict[str, dict[str, str | None]]:
+        valid_qids = {
+            str(q.get("question_id"))
+            for q in (ver.questions_snapshot or ())
+            if q.get("question_id")
+        }
+        return {
+            qid: val.model_dump(mode="json")
+            for qid, val in responses.items()
+            if qid in valid_qids
+        }
+
+    def save_attempt_responses(
+        self,
+        context: TenantContext,
+        attempt_id: UUID,
+        req: OfficialAttemptSaveRequest,
+    ) -> OfficialAttemptDetail:
+        now = datetime.now(UTC)
+        row, ver = self._validate_mutable_attempt(context, attempt_id, now)
+        valid_qids = {
+            str(q.get("question_id"))
+            for q in (ver.questions_snapshot or ())
+            if q.get("question_id")
+        }
+        row.responses = self._filter_responses(ver, req.responses)
+        row.marked_for_review = [
+            qid for qid in dict.fromkeys(req.marked_for_review) if qid in valid_qids
+        ]
+        row.last_saved_at = now
+        row.updated_at = now
+        self.session.flush()
+        return self._attempt_dto(row, ver, now)
+
+    def submit_attempt(
+        self,
+        context: TenantContext,
+        attempt_id: UUID,
+        req: OfficialAttemptSubmitRequest,
+    ) -> OfficialAttemptDetail:
+        now = datetime.now(UTC)
+        row, ver = self._validate_mutable_attempt(context, attempt_id, now)
+        valid_qids = {
+            str(q.get("question_id"))
+            for q in (ver.questions_snapshot or ())
+            if q.get("question_id")
+        }
+        if req.responses is not None:
+            row.responses = self._filter_responses(ver, req.responses)
+        if req.marked_for_review is not None:
+            row.marked_for_review = [
+                qid for qid in dict.fromkeys(req.marked_for_review) if qid in valid_qids
+            ]
+        row.status = "submitted"
+        row.submitted_at = now
+        row.last_saved_at = now
+        row.updated_at = now
+        self.session.flush()
+        return self._attempt_dto(row, ver, now)

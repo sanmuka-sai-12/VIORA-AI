@@ -10,9 +10,11 @@ import {
   StatusBadge,
 } from "../../components/common/UiPrimitives";
 import { useActionFeedback } from "../common/useActionFeedback";
+import { OfficialAttemptRunner } from "./OfficialAttemptRunner";
 
 type OfficialAssessmentSummary = components["schemas"]["OfficialAssessmentSummary"];
 type OfficialAssessmentDetail = components["schemas"]["OfficialAssessmentDetail"];
+type OfficialAttemptDetail = components["schemas"]["OfficialAttemptDetail"];
 type AssessmentQuestionInput = components["schemas"]["AssessmentQuestionInput"];
 type AssessmentQuestionStudentView =
   components["schemas"]["AssessmentQuestionStudentView"];
@@ -123,6 +125,10 @@ export function ClassroomAssessmentsTab({
   const [previewShowKeys, setPreviewShowKeys] = useState(false);
   const [deletingDraft, setDeletingDraft] =
     useState<OfficialAssessmentSummary | null>(null);
+
+  // Student active attempt runner
+  const [activeAttempt, setActiveAttempt] =
+    useState<OfficialAttemptDetail | null>(null);
 
   const loadAssessments = useCallback(async () => {
     setLoading(true);
@@ -399,10 +405,58 @@ export function ClassroomAssessmentsTab({
     });
   };
 
+  const handleOpenStudentAttempt = async (assessmentId: string) => {
+    setBusy(true);
+    try {
+      const existing = await authController.runWithFreshToken(() =>
+        apiClient.GET(
+          "/api/v1/tenants/{tenant_id}/assessments/{assessment_id}/my-attempt",
+          {
+            params: { path: { tenant_id: tenantId, assessment_id: assessmentId } },
+          },
+        ),
+      );
+      if (existing.data) {
+        setActiveAttempt(existing.data);
+        return;
+      }
+      await feedback.runApiAction({
+        setBusy,
+        call: () =>
+          apiClient.POST(
+            "/api/v1/tenants/{tenant_id}/assessments/{assessment_id}/attempts/start",
+            {
+              params: { path: { tenant_id: tenantId, assessment_id: assessmentId } },
+            },
+          ),
+        fallbackError: "Unable to start official assessment.",
+        onSuccess: (started) => {
+          setActiveAttempt(started);
+        },
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const draftTotalMarks = questions.reduce(
     (sum, q) => sum + (Number.isFinite(Number(q.marks)) ? Number(q.marks) : 0),
     0,
   );
+
+  if (activeAttempt && !isTeacherView) {
+    return (
+      <OfficialAttemptRunner
+        tenantId={tenantId}
+        initialAttempt={activeAttempt}
+        onAttemptUpdated={setActiveAttempt}
+        onBack={() => {
+          setActiveAttempt(null);
+          void loadAssessments();
+        }}
+      />
+    );
+  }
 
   return (
     <div style={{ display: "grid", gap: "1rem" }}>
@@ -507,6 +561,16 @@ export function ClassroomAssessmentsTab({
                   >
                     {isTeacherView ? "Preview" : "View Details"}
                   </button>
+                  {!isTeacherView && (
+                    <button
+                      type="button"
+                      className="viora-btn viora-btn-sm viora-btn-primary"
+                      disabled={busy}
+                      onClick={() => void handleOpenStudentAttempt(item.id)}
+                    >
+                      Start / Resume Attempt
+                    </button>
+                  )}
                   {isTeacherView && (
                     <>
                       <button

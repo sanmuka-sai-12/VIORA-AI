@@ -157,3 +157,72 @@ class OfficialAssessmentVersion(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class OfficialAssessmentAttempt(Base):
+    __tablename__ = "official_assessment_attempts"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "assessment_id"],
+            ["official_assessments.tenant_id", "official_assessments.id"],
+            name="fk_official_attempts_assessment",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "version_id"],
+            ["official_assessment_versions.tenant_id", "official_assessment_versions.id"],
+            name="fk_official_attempts_version",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "student_user_id"],
+            ["memberships.tenant_id", "memberships.user_id"],
+            name="fk_official_attempts_student",
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint(
+            "tenant_id",
+            "assessment_id",
+            "student_user_id",
+            name="uq_official_attempts_one_per_student",
+        ),
+        CheckConstraint(
+            "status IN ('in_progress', 'submitted', 'expired')",
+            name="ck_official_attempts_status",
+        ),
+        Index(
+            "ix_official_attempts_student_assessment",
+            "tenant_id",
+            "student_user_id",
+            "assessment_id",
+        ),
+    )
+
+    tenant_id: Mapped[UUID] = mapped_column(primary_key=True)
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    assessment_id: Mapped[UUID] = mapped_column()
+    version_id: Mapped[UUID] = mapped_column()
+    offering_id: Mapped[UUID] = mapped_column()
+    student_user_id: Mapped[UUID] = mapped_column()
+    version_number: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(Text, server_default=text("'in_progress'"))
+    responses: Mapped[dict[str, dict[str, str | None]]] = mapped_column(
+        JSONB, server_default=text("'{}'::jsonb")
+    )
+    marked_for_review: Mapped[list[str]] = mapped_column(
+        JSONB, server_default=text("'[]'::jsonb")
+    )
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
+    submitted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
+    last_saved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

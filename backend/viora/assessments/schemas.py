@@ -175,3 +175,66 @@ class OfficialAssessmentListResponse(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     items: tuple[OfficialAssessmentSummary, ...] = ()
+
+
+AttemptStatus = Literal["in_progress", "submitted", "expired"]
+
+
+class AttemptAccessInfo(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    attempt_id: UUID
+    assessment_id: UUID
+    offering_id: UUID
+    student_user_id: UUID
+    status: AttemptStatus
+
+
+class StudentQuestionResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    selected_option_id: str | None = Field(default=None, max_length=64)
+    text_response: str | None = Field(default=None, max_length=20000)
+
+
+class OfficialAttemptSaveRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    responses: dict[str, StudentQuestionResponse] = Field(default_factory=dict)
+    marked_for_review: tuple[str, ...] = ()
+
+
+class OfficialAttemptSubmitRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    responses: dict[str, StudentQuestionResponse] | None = None
+    marked_for_review: tuple[str, ...] | None = None
+
+
+class OfficialAttemptDetail(BaseModel):
+    """Student-safe attempt view; never exposes answer keys or unofficial results."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    attempt_id: UUID
+    assessment_id: UUID
+    version_id: UUID
+    version_number: int
+    offering_id: UUID
+    kind: AssessmentKind
+    title: str
+    instructions: str | None = None
+    duration_minutes: int | None = None
+    available_from: datetime | None = None
+    available_until: datetime | None = None
+    total_marks: float
+    status: AttemptStatus
+    started_at: datetime
+    expires_at: datetime | None = None
+    server_now: datetime
+    remaining_seconds: int | None = None
+    submitted_at: datetime | None = None
+    last_saved_at: datetime
+    questions: tuple[AssessmentQuestionStudentView, ...] = ()
+    responses: dict[str, StudentQuestionResponse] = Field(default_factory=dict)
+    marked_for_review: tuple[str, ...] = ()

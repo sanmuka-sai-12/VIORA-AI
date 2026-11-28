@@ -13,6 +13,9 @@ from .schemas import (
     OfficialAssessmentDetail,
     OfficialAssessmentListResponse,
     OfficialAssessmentUpdateRequest,
+    OfficialAttemptDetail,
+    OfficialAttemptSaveRequest,
+    OfficialAttemptSubmitRequest,
 )
 
 
@@ -135,5 +138,74 @@ def build_assessments_router(access: TransactionalAccess) -> APIRouter:
         ref = ResourceRef(tenant_id=tenant_id, kind="assessment", resource_id=assessment_id)
         with access.transaction(_token(bearer), "assessment.delete", ref) as scope:
             _repo(scope).delete_draft_assessment(scope.context, assessment_id)
+
+    @router.get(
+        "/tenants/{tenant_id}/assessments/{assessment_id}/my-attempt",
+        response_model=OfficialAttemptDetail,
+    )
+    def get_my_assessment_attempt(
+        tenant_id: UUID,
+        assessment_id: UUID,
+        bearer: HTTPAuthorizationCredentials | None = bearer_dep,
+    ) -> OfficialAttemptDetail:
+        ref = ResourceRef(tenant_id=tenant_id, kind="assessment", resource_id=assessment_id)
+        with access.transaction(_token(bearer), "assessment.attempt.read", ref) as scope:
+            return _repo(scope).get_my_attempt(scope.context, assessment_id)
+
+    @router.post(
+        "/tenants/{tenant_id}/assessments/{assessment_id}/attempts/start",
+        response_model=OfficialAttemptDetail,
+    )
+    def start_assessment_attempt(
+        tenant_id: UUID,
+        assessment_id: UUID,
+        bearer: HTTPAuthorizationCredentials | None = bearer_dep,
+    ) -> OfficialAttemptDetail:
+        ref = ResourceRef(tenant_id=tenant_id, kind="assessment", resource_id=assessment_id)
+        with access.transaction(_token(bearer), "assessment.attempt.start", ref) as scope:
+            return _repo(scope).start_attempt(scope.context, assessment_id)
+
+    @router.get(
+        "/tenants/{tenant_id}/assessment-attempts/{attempt_id}",
+        response_model=OfficialAttemptDetail,
+    )
+    def get_assessment_attempt(
+        tenant_id: UUID,
+        attempt_id: UUID,
+        bearer: HTTPAuthorizationCredentials | None = bearer_dep,
+    ) -> OfficialAttemptDetail:
+        ref = ResourceRef(tenant_id=tenant_id, kind="assessment_attempt", resource_id=attempt_id)
+        with access.transaction(_token(bearer), "attempt.read", ref) as scope:
+            return _repo(scope).get_attempt(scope.context, attempt_id)
+
+    @router.patch(
+        "/tenants/{tenant_id}/assessment-attempts/{attempt_id}/responses",
+        response_model=OfficialAttemptDetail,
+    )
+    def autosave_assessment_attempt(
+        tenant_id: UUID,
+        attempt_id: UUID,
+        payload: OfficialAttemptSaveRequest,
+        bearer: HTTPAuthorizationCredentials | None = bearer_dep,
+    ) -> OfficialAttemptDetail:
+        ref = ResourceRef(tenant_id=tenant_id, kind="assessment_attempt", resource_id=attempt_id)
+        with access.transaction(_token(bearer), "attempt.update", ref) as scope:
+            return _repo(scope).save_attempt_responses(
+                scope.context, attempt_id, payload
+            )
+
+    @router.post(
+        "/tenants/{tenant_id}/assessment-attempts/{attempt_id}/submit",
+        response_model=OfficialAttemptDetail,
+    )
+    def submit_assessment_attempt(
+        tenant_id: UUID,
+        attempt_id: UUID,
+        payload: OfficialAttemptSubmitRequest,
+        bearer: HTTPAuthorizationCredentials | None = bearer_dep,
+    ) -> OfficialAttemptDetail:
+        ref = ResourceRef(tenant_id=tenant_id, kind="assessment_attempt", resource_id=attempt_id)
+        with access.transaction(_token(bearer), "attempt.submit", ref) as scope:
+            return _repo(scope).submit_attempt(scope.context, attempt_id, payload)
 
     return router

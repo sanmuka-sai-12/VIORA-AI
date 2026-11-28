@@ -43,6 +43,7 @@ ENTITY_ADMIN_ACTIONS: dict[str, frozenset[str]] = {
         "offering.teacher.list", "offering.teacher.revoke", "offering.enrolment.create",
         "offering.enrolment.list", "offering.enrolment.withdraw",
         "announcement.list", "announcement.create", "announcement.update", "announcement.delete",
+        "assessment.list", "assessment.create",
     }),
 }
 ACTIVE_PARENT_REQUIRED_ACTIONS = frozenset({
@@ -81,11 +82,13 @@ class Policy:
         institutions: InstitutionDirectory,
         sources: SourceDirectory | None = None,
         workflows: "SqlWorkflowDirectory | None" = None,
+        assessments: object | None = None,
     ) -> None:
         self.identities = identities
         self.institutions = institutions
         self.sources = sources
         self.workflows = workflows
+        self.assessments = assessments
 
     def permits(
         self, context: TenantContext, action: str, resource: ResourceRef
@@ -161,6 +164,8 @@ class Policy:
             return self.institutions.coordinates_section(tenant, actor, target)
         if resource.kind == "offering":
             return self._permits_offering(tenant, actor, target, action, roles, is_admin)
+        if resource.kind == "assessment":
+            return self._permits_assessment(tenant, actor, target, action, roles)
         if resource.kind == "student_summary" and action == "student.summary.read":
             return (actor == target and "student" in roles) or (
                 "guardian" in roles and self.institutions.guardian_link(tenant, actor, target)
@@ -276,16 +281,48 @@ class Policy:
                 return s_ok and self.sources.offering_source_policy(tenant, target).student_submissions_enabled
             return t_ok or s_ok
 
-        if action == "announcement.list":
+        if action in {"announcement.list", "assessment.list"}:
             if not (has_teacher or has_student):
                 return False
             active, t_ok, s_ok = self._offering_access_state(tenant, actor, target, need_teacher=has_teacher, need_student=has_student)
             return active and (t_ok or s_ok)
 
-        if action in {"announcement.create", "announcement.update", "announcement.delete"}:
+        if action in {"announcement.create", "announcement.update", "announcement.delete", "assessment.create"}:
             if not has_teacher:
                 return False
             active, t_ok, _ = self._offering_access_state(tenant, actor, target, need_teacher=True, need_student=False)
+            return active and t_ok
+        return False
+
+    def _permits_assessment(
+        self, tenant: "UUID", actor: "UUID", target: "UUID", action: str, roles: frozenset[str],
+    ) -> bool:
+        has_teacher, has_student = "subject_teacher" in roles, "student" in roles
+        if self.assessments is None or not (has_teacher or has_student):
+            return False
+        info = self.assessments.assessment_access_info(tenant, target)  # type: ignore[attr-defined]
+        if info is None:
+            return False
+        if action == "assessment.read":
+            t_cand = has_teacher
+            s_cand = has_student and info.status == "published"
+            if not (t_cand or s_cand):
+                return False
+            active, t_ok, s_ok = self._offering_access_state(
+                tenant, actor, info.offering_id, need_teacher=t_cand, need_student=s_cand
+            )
+            return active and (t_ok or s_ok)
+        if action in {
+            "assessment.update",
+            "assessment.publish",
+            "assessment.withdraw",
+            "assessment.delete",
+        }:
+            if not has_teacher:
+                return False
+            active, t_ok, _ = self._offering_access_state(
+                tenant, actor, info.offering_id, need_teacher=True, need_student=False
+            )
             return active and t_ok
         return False
 

@@ -36,6 +36,7 @@ TENANT_TABLES = (
     "student_profiles",
     "faculty_profiles",
     "classroom_announcements",
+    "official_assessments",
 )
 
 APPEND_ONLY_TENANT_TABLES = (
@@ -44,6 +45,7 @@ APPEND_ONLY_TENANT_TABLES = (
     "concept_extractions",
     "knowledge_reviews",
     "lesson_blueprints",
+    "official_assessment_versions",
 )
 
 

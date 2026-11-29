@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { components } from "../../api/generated";
 import { useAuth } from "../../auth/AuthContext";
+import { downloadCsv, safeFilename } from "../../utils/exportUtils";
 import { ErrorState, LoadingSpinner } from "../../components/common/FeedbackStates";
 import {
   DataTable,
@@ -157,7 +158,47 @@ export function SubjectPerformancePanel({
         />
       </SectionCard>
 
-      <SectionCard title="Subject Student Rankings">
+      <SectionCard
+        title="Subject Student Rankings"
+        actions={
+          <button
+            type="button"
+            className="viora-btn viora-btn-sm"
+            disabled={data.rankings.length === 0}
+            onClick={() => {
+              downloadCsv(
+                safeFilename(`${data.subject_name}-${data.section_name}-rankings`, "csv"),
+                [
+                  "Rank",
+                  "Tied",
+                  "Student Name",
+                  "Roll Number",
+                  "Assessments Completed",
+                  "Published Assessments",
+                  "Absent Count",
+                  "Awarded Marks",
+                  "Max Marks",
+                  "Normalized %",
+                ],
+                data.rankings.map((r) => [
+                  r.rank ?? "Absent",
+                  r.tied ? "Yes" : "No",
+                  r.student_name,
+                  r.roll_number ?? "",
+                  r.assessments_completed,
+                  r.published_assessments_count,
+                  r.absent_count,
+                  r.total_awarded_marks,
+                  r.total_max_marks,
+                  r.percentage ?? "",
+                ]),
+              );
+            }}
+          >
+            Export Rankings CSV
+          </button>
+        }
+      >
         <DataTable<StudentSubjectRankingRow>
           rows={data.rankings}
           rowKey={(r) => r.student_user_id}
@@ -285,7 +326,51 @@ export function ClassPerformancePanel({
         />
       </SectionCard>
 
-      <SectionCard title="Class Standings Across Subjects">
+      <SectionCard
+        title="Class Standings Across Subjects"
+        actions={
+          <button
+            type="button"
+            className="viora-btn viora-btn-sm"
+            disabled={data.rankings.length === 0}
+            onClick={() => {
+              downloadCsv(
+                safeFilename(`${data.section_name}-class-performance`, "csv"),
+                [
+                  "Rank",
+                  "Tied",
+                  "Student Name",
+                  "Roll Number",
+                  "Assessments Completed",
+                  "Published Assessments",
+                  "Absent Count",
+                  "Total Awarded",
+                  "Total Max",
+                  "Overall %",
+                  "Subject Breakdown",
+                ],
+                data.rankings.map((r) => [
+                  r.rank ?? "Absent",
+                  r.tied ? "Yes" : "No",
+                  r.student_name,
+                  r.roll_number ?? "",
+                  r.assessments_completed,
+                  r.published_assessments_count,
+                  r.absent_count,
+                  r.total_awarded_marks,
+                  r.total_max_marks,
+                  r.overall_percentage ?? "",
+                  r.subjects
+                    .map((s) => `${s.subject_name}: ${formatPct(s.percentage)}`)
+                    .join(" | "),
+                ]),
+              );
+            }}
+          >
+            Export Class CSV
+          </button>
+        }
+      >
         <DataTable<ClassStudentPerformanceRow>
           rows={data.rankings}
           rowKey={(r) => r.student_user_id}
@@ -521,6 +606,36 @@ export function InstitutionPerformancePanel({ tenantId }: { tenantId: string }) 
     <SectionCard
       title="Institution Academic Performance"
       subtitle="Summary across all active subject offerings with officially published results."
+      actions={
+        <button
+          type="button"
+          className="viora-btn viora-btn-sm"
+          disabled={data.offerings.length === 0}
+          onClick={() => {
+            downloadCsv(
+              safeFilename("institution-academic-report", "csv"),
+              [
+                "Subject",
+                "Section",
+                "Offering",
+                "Enrolled",
+                "Published Assessments",
+                "Average %",
+              ],
+              data.offerings.map((o) => [
+                o.subject_name,
+                o.section_name,
+                o.offering_name,
+                o.enrolled_count,
+                o.published_assessments_count,
+                o.average_percentage ?? "",
+              ]),
+            );
+          }}
+        >
+          Export Report CSV
+        </button>
+      }
     >
       <div className="viora-grid-3" style={{ marginBottom: "1rem" }}>
         <div>

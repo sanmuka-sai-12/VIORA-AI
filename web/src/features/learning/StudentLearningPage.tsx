@@ -26,6 +26,10 @@ import type {
 import { useAuth } from "../../auth/AuthContext";
 import type { AppRouteId } from "../../auth/routeGuard";
 import { RichAcademicContent } from "../../components/common/RichAcademicContent";
+import {
+  exportAcademicPdf,
+  renderMarkdownMathToHtml,
+} from "../../utils/pdfExport";
 import { StatusBadge } from "../../components/common/UiPrimitives";
 import { FlashcardDeckViewer } from "../../components/learning/FlashcardDeckViewer";
 import {
@@ -1636,6 +1640,30 @@ export function StudentLearningPage({
                       )}
                     </div>
                   </div>
+                  {(focusedResource.tool_kind === "study_notes" ||
+                    focusedResource.tool_kind === "academic_insights") && (
+                    <button
+                      type="button"
+                      className="viora-btn viora-btn-sm"
+                      onClick={() => {
+                        exportAcademicPdf({
+                          title: focusedResource.title,
+                          subtitle: resourceKindLabel(focusedResource.tool_kind),
+                          metadata: [
+                            { label: "Scope", value: formatResourceScope(focusedResource.source_scope) },
+                            { label: "Created", value: new Date(focusedResource.created_at).toLocaleString() },
+                          ],
+                          bodyHtml: renderMarkdownMathToHtml(focusedResource.content),
+                          sources: (focusedResource.sources ?? []).map((s) => ({
+                            label: s.title,
+                            detail: formatSourcePageLabel(s),
+                          })),
+                        });
+                      }}
+                    >
+                      Export PDF
+                    </button>
+                  )}
                 </div>
 
                 {focusedResource.tool_kind === "mind_map" && focusedResource.mind_map ? (
@@ -2023,6 +2051,34 @@ export function StudentLearningPage({
                             onClick={() => void handleCopyMessage(msg)}
                           >
                             {copiedMsgId === msg.id ? "Copied" : "Copy"}
+                          </button>
+                          <span>·</span>
+                          <button
+                            type="button"
+                            style={{
+                              background: "none",
+                              border: "none",
+                              padding: 0,
+                              color: "inherit",
+                              cursor: "pointer",
+                              fontWeight: 500,
+                            }}
+                            onClick={() => {
+                              exportAcademicPdf({
+                                title: "VIORA Academic Insight",
+                                subtitle: "Personal Learning Insight",
+                                metadata: [
+                                  { label: "Exported", value: new Date().toLocaleString() },
+                                ],
+                                bodyHtml: renderMarkdownMathToHtml(msg.content),
+                                sources: (msg.sources ?? []).map((s) => ({
+                                  label: s.title,
+                                  detail: formatSourcePageLabel(s),
+                                })),
+                              });
+                            }}
+                          >
+                            Export PDF
                           </button>
                           <span>·</span>
                           <button

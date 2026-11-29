@@ -7,6 +7,11 @@ import {
   type WheelEvent as ReactWheelEvent,
 } from "react";
 import type { MindMapGraph } from "../../api/client";
+import {
+  exportSvgElement,
+  exportSvgElementAsPng,
+  safeFilename,
+} from "../../utils/exportUtils";
 import { RichAcademicContent } from "../common/RichAcademicContent";
 import { StatusBadge } from "../common/UiPrimitives";
 import { buildMindMapLayout, getNodeBreadcrumb } from "./mindMapLayout";
@@ -29,6 +34,7 @@ export interface MindMapViewerProps {
 
 export function MindMapViewer({ graph }: MindMapViewerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
   const [selectedNodeId, setSelectedNodeId] = useState<string>(graph.root_id);
   const [zoom, setZoom] = useState(1);
@@ -203,17 +209,45 @@ export function MindMapViewer({ graph }: MindMapViewerProps) {
           </button>
         </div>
 
-        <button
-          type="button"
-          className="viora-btn viora-btn-sm"
-          onClick={() => void handleToggleFullscreen()}
-        >
-          {isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
-        </button>
+        <div className="viora-row" style={{ gap: "0.35rem", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            className="viora-btn viora-btn-sm"
+            onClick={() => {
+              if (svgRef.current) {
+                exportSvgElement(svgRef.current, safeFilename(graph.title, "svg"));
+              }
+            }}
+          >
+            Export SVG
+          </button>
+          <button
+            type="button"
+            className="viora-btn viora-btn-sm"
+            onClick={() => {
+              if (svgRef.current) {
+                void exportSvgElementAsPng(
+                  svgRef.current,
+                  safeFilename(graph.title, "png"),
+                );
+              }
+            }}
+          >
+            Export PNG
+          </button>
+          <button
+            type="button"
+            className="viora-btn viora-btn-sm"
+            onClick={() => void handleToggleFullscreen()}
+          >
+            {isFullscreen ? "Exit Fullscreen" : "Fullscreen"}
+          </button>
+        </div>
       </div>
 
       <div className="viora-mindmap-canvas-wrap">
         <svg
+          ref={svgRef}
           className="viora-mindmap-svg"
           role="img"
           aria-label={`Interactive mind map: ${graph.title}`}

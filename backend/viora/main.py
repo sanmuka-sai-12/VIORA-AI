@@ -5,6 +5,8 @@ from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .ai.public import AIGateway
+from .assessments.public import register_models as register_assessments
+from .assessments.public import router as assessments_router
 from .authorization.public import AuthorizationService
 from .authorization.public import register_models as register_authorization
 from .config import Settings
@@ -34,6 +36,7 @@ def create_app(
     register_authorization()
     register_institution()
     register_identity()
+    register_assessments()
     knowledge.register_models()
     register_workflow()
     config = settings or Settings.load()
@@ -94,6 +97,7 @@ def create_app(
     if isinstance(effective_access, AuthorizationService):
         api.include_router(membership_router(effective_access))
         api.include_router(institution_router(effective_access))
+        api.include_router(assessments_router(effective_access))
     api.include_router(
         sources.router(
             db, effective_access, settings=config, artifact_store=artifact_store

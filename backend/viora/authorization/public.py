@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from ..assessments.public import assessment_directory
 from ..contracts import Actor, ResourceRef, TenantContext
 from ..db import Database
 from ..identity.public import identity_directory
@@ -101,6 +102,7 @@ class AuthorizationService:
                 institution_directory(session, identities),
                 source_directory(session),
                 workflow_directory(session),
+                assessment_directory(session),
             )
             audit = SqlAudit(session)
             access = Access(_VerifiedActor(actor), identities, policy)

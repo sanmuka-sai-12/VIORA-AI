@@ -25,10 +25,12 @@ import { AssignmentModal } from "../common/AssignmentModal";
 import { useActionFeedback } from "../common/useActionFeedback";
 import { useTenantOptions } from "../common/useTenantOptions";
 import { writeClassroomMaterialHandoff } from "../learning/learningSessionState";
+import { ClassroomAssessmentsTab } from "./ClassroomAssessmentsTab";
+import { SubjectPerformancePanel } from "./PerformanceDashboards";
 import { OfferingQAPanel } from "../sources/OfferingQAPanel";
 import { SourceKnowledgePanel } from "../sources/SourceKnowledgePanel";
 
-type ClassroomTab = "overview" | "materials" | "announcements" | "students";
+type ClassroomTab = "overview" | "materials" | "announcements" | "assessments" | "performance" | "students";
 
 export function ClassroomPage({
   mode,
@@ -570,8 +572,15 @@ export function ClassroomPage({
                       id: "announcements",
                       label: `Announcements (${announcements.length})`,
                     },
+                    {
+                      id: "assessments",
+                      label: "Assessments",
+                    },
                     ...(isTeacherView
-                      ? [{ id: "students" as const, label: `Students (${roster.length})` }]
+                      ? [
+                          { id: "performance" as const, label: "Performance" },
+                          { id: "students" as const, label: `Students (${roster.length})` },
+                        ]
                       : []),
                   ] as const
                 ).map((tab) => (
@@ -1084,6 +1093,21 @@ export function ClassroomPage({
                     )}
                   </SectionCard>
                 </div>
+              )}
+
+              {activeTab === "assessments" && tenantId && (
+                <ClassroomAssessmentsTab
+                  tenantId={tenantId}
+                  offeringId={activeClassroom.offering_id}
+                  isTeacherView={isTeacherView}
+                />
+              )}
+
+              {activeTab === "performance" && isTeacherView && tenantId && (
+                <SubjectPerformancePanel
+                  tenantId={tenantId}
+                  offeringId={activeClassroom.offering_id}
+                />
               )}
 
               {activeTab === "students" && isTeacherView && (

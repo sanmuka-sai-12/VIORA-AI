@@ -19,6 +19,7 @@ import {
 import { useTenant } from "../../tenant/TenantContext";
 import { validateRequiredName } from "../../tenant/validation";
 import { AssignmentModal } from "../common/AssignmentModal";
+import { ClassPerformancePanel } from "../classroom/PerformanceDashboards";
 import { useActionFeedback } from "../common/useActionFeedback";
 import { useTenantOptions } from "../common/useTenantOptions";
 
@@ -388,6 +389,13 @@ export function TeacherClassPage() {
               />
             )}
           </SectionCard>
+
+          {tenantId && (
+            <ClassPerformancePanel
+              tenantId={tenantId}
+              sectionId={selectedSection.section_id}
+            />
+          )}
         </>
       )}
 

@@ -1,9 +1,15 @@
+from collections.abc import Sequence
 from uuid import UUID
 
 from fastapi import APIRouter
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..identity.public import IdentityDirectory, InstitutionStatusReader
+from ..identity.public import (
+    IdentityDirectory,
+    InstitutionStatusReader,
+    user_display_names,
+)
 from ..security import TransactionalAccess
 from .discovery import discover_institutions
 from .ports import InstitutionDirectory
@@ -82,6 +88,182 @@ def offering_actor_access(
         is_assigned_teacher=is_teacher,
         is_enrolled_student=is_student,
     )
+
+
+def student_labels_for_users(
+    session: Session, tenant_id: UUID, user_ids: Sequence[UUID]
+) -> dict[UUID, tuple[str, str | None]]:
+    """Return {user_id: (display_name, roll_number)} for students in a tenant."""
+    from .models import StudentProfile
+
+    unique_ids = list(dict.fromkeys(user_ids))
+    if not unique_ids:
+        return {}
+    names = user_display_names(session, unique_ids)
+    profiles = session.scalars(
+        select(StudentProfile).where(
+            StudentProfile.tenant_id == tenant_id,
+            StudentProfile.user_id.in_(unique_ids),
+        )
+    ).all()
+    rolls = {p.user_id: p.roll_number for p in profiles}
+    return {
+        uid: (names.get(uid, "Student"), rolls.get(uid))
+        for uid in unique_ids
+    }
+
+
+def offering_enrolled_students(
+    session: Session, tenant_id: UUID, offering_id: UUID
+) -> list[tuple[UUID, str, str | None]]:
+    """Return active enrolled students [(user_id, display_name, roll_number)] for an offering."""
+    from .models import StudentEnrolment
+
+    user_ids = list(
+        session.scalars(
+            select(StudentEnrolment.user_id).where(
+                StudentEnrolment.tenant_id == tenant_id,
+                StudentEnrolment.offering_id == offering_id,
+                StudentEnrolment.active.is_(True),
+            )
+        ).all()
+    )
+    if not user_ids:
+        return []
+    labels = student_labels_for_users(session, tenant_id, user_ids)
+    rows = [(uid, *labels.get(uid, ("Student", None))) for uid in user_ids]
+    rows.sort(key=lambda r: ((r[2] or "~"), r[1].lower(), str(r[0])))
+    return rows
+
+
+def offering_metadata(
+    session: Session, tenant_id: UUID, offering_id: UUID
+) -> tuple[str, str, str] | None:
+    """Return (offering_name, subject_name, section_name) for an offering."""
+    from .models import Section, Subject, SubjectOffering
+
+    row = session.execute(
+        select(SubjectOffering.name, Subject.name, Section.name)
+        .join(
+            Subject,
+            (Subject.tenant_id == SubjectOffering.tenant_id)
+            & (Subject.id == SubjectOffering.subject_id),
+        )
+        .join(
+            Section,
+            (Section.tenant_id == SubjectOffering.tenant_id)
+            & (Section.id == SubjectOffering.section_id),
+        )
+        .where(
+            SubjectOffering.tenant_id == tenant_id,
+            SubjectOffering.id == offering_id,
+        )
+    ).first()
+    if row is None:
+        return None
+    return (str(row[0]), str(row[1]), str(row[2]))
+
+
+def section_offerings_metadata(
+    session: Session, tenant_id: UUID, section_id: UUID
+) -> tuple[str, list[tuple[UUID, str, str]]] | None:
+    """Return (section_name, [(offering_id, offering_name, subject_name)]) for a section."""
+    from .models import Section, Subject, SubjectOffering
+
+    sec_name = session.scalar(
+        select(Section.name).where(
+            Section.tenant_id == tenant_id, Section.id == section_id
+        )
+    )
+    if sec_name is None:
+        return None
+    rows = session.execute(
+        select(SubjectOffering.id, SubjectOffering.name, Subject.name)
+        .join(
+            Subject,
+            (Subject.tenant_id == SubjectOffering.tenant_id)
+            & (Subject.id == SubjectOffering.subject_id),
+        )
+        .where(
+            SubjectOffering.tenant_id == tenant_id,
+            SubjectOffering.section_id == section_id,
+            SubjectOffering.active.is_(True),
+        )
+        .order_by(Subject.name.asc(), SubjectOffering.name.asc())
+    ).all()
+    return (str(sec_name), [(r[0], str(r[1]), str(r[2])) for r in rows])
+
+
+def student_enrolled_offerings_metadata(
+    session: Session, tenant_id: UUID, student_user_id: UUID
+) -> list[tuple[UUID, str, str, str]]:
+    """Return [(offering_id, offering_name, subject_name, section_name)] for active student enrolments."""
+    from .models import Section, StudentEnrolment, Subject, SubjectOffering
+
+    rows = session.execute(
+        select(
+            SubjectOffering.id,
+            SubjectOffering.name,
+            Subject.name,
+            Section.name,
+        )
+        .join(
+            StudentEnrolment,
+            (StudentEnrolment.tenant_id == SubjectOffering.tenant_id)
+            & (StudentEnrolment.offering_id == SubjectOffering.id),
+        )
+        .join(
+            Subject,
+            (Subject.tenant_id == SubjectOffering.tenant_id)
+            & (Subject.id == SubjectOffering.subject_id),
+        )
+        .join(
+            Section,
+            (Section.tenant_id == SubjectOffering.tenant_id)
+            & (Section.id == SubjectOffering.section_id),
+        )
+        .where(
+            StudentEnrolment.tenant_id == tenant_id,
+            StudentEnrolment.user_id == student_user_id,
+            StudentEnrolment.active.is_(True),
+            SubjectOffering.active.is_(True),
+        )
+        .order_by(Subject.name.asc(), SubjectOffering.name.asc())
+    ).all()
+    return [(r[0], str(r[1]), str(r[2]), str(r[3])) for r in rows]
+
+
+def institution_offerings_metadata(
+    session: Session, tenant_id: UUID
+) -> list[tuple[UUID, str, str, str, UUID]]:
+    """Return [(offering_id, offering_name, subject_name, section_name, section_id)] for active offerings."""
+    from .models import Section, Subject, SubjectOffering
+
+    rows = session.execute(
+        select(
+            SubjectOffering.id,
+            SubjectOffering.name,
+            Subject.name,
+            Section.name,
+            Section.id,
+        )
+        .join(
+            Subject,
+            (Subject.tenant_id == SubjectOffering.tenant_id)
+            & (Subject.id == SubjectOffering.subject_id),
+        )
+        .join(
+            Section,
+            (Section.tenant_id == SubjectOffering.tenant_id)
+            & (Section.id == SubjectOffering.section_id),
+        )
+        .where(
+            SubjectOffering.tenant_id == tenant_id,
+            SubjectOffering.active.is_(True),
+        )
+        .order_by(Section.name.asc(), Subject.name.asc())
+    ).all()
+    return [(r[0], str(r[1]), str(r[2]), str(r[3]), r[4]) for r in rows]
 
 
 def register_models() -> None:

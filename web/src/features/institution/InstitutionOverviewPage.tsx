@@ -25,6 +25,7 @@ import {
 import { useTenant } from "../../tenant/TenantContext";
 import { useActionFeedback } from "../common/useActionFeedback";
 import { useCursorList } from "../common/useCursorList";
+import { InstitutionPerformancePanel } from "../classroom/PerformanceDashboards";
 import { OfferingQAPanel } from "../sources/OfferingQAPanel";
 import { SourceKnowledgePanel } from "../sources/SourceKnowledgePanel";
 import { buildSourceUploadFormData } from "../sources/sourceHelpers";
@@ -329,6 +330,10 @@ export function InstitutionOverviewPage({
           </div>
         </div>
       </SectionCard>
+
+      {flags.isAdmin && tenantId && (
+        <InstitutionPerformancePanel tenantId={tenantId} />
+      )}
 
       {flags.isStudent && (
         <SectionCard

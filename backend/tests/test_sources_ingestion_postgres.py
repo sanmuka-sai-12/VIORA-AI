@@ -583,13 +583,20 @@ def test_source_ownership_authorization_isolation_and_permissions(
             == 403
         )
 
-        # No unrestricted raw download route exists.
+        # Authorized download route enforces offering/source permissions (no unrestricted raw download).
+        assert (
+            client.get(
+                f"/api/v1/tenants/{a.tenant}/sources/{pub_id}/download",
+                headers=_hdr(a.other_student_token),
+            ).status_code
+            == 403
+        )
         assert (
             client.get(
                 f"/api/v1/tenants/{a.tenant}/sources/{pub_id}/download",
                 headers=_hdr(a.teacher_token),
             ).status_code
-            == 404
+            == 200
         )
 
 

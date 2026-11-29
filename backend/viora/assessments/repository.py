@@ -1462,9 +1462,9 @@ class SqlAssessmentRepository:
 
         # Per-student accumulators across latest published results
         stu_awarded: dict[UUID, float] = {uid: 0.0 for uid in enrolled_ids}
-        stu_max: dict[UUID, float] = {uid: 0.0 for uid in enrolled_ids}
         stu_completed: dict[UUID, int] = {uid: 0 for uid in enrolled_ids}
         stu_absent: dict[UUID, int] = {uid: 0 for uid in enrolled_ids}
+        total_published_max = 0.0
 
         assessment_stats: list[AssessmentPerformanceStats] = []
         for assessment, pub in pubs:
@@ -1479,13 +1479,13 @@ class SqlAssessmentRepository:
                     mx = float(entry["max_total_marks"])  # type: ignore[arg-type]
                     max_m = mx
                     stu_awarded[uid] += aw
-                    stu_max[uid] += mx
                     stu_completed[uid] += 1
                     present_marks.append(aw)
                     if mx > 0:
                         present_pcts.append(round((aw / mx) * 100.0, 2))
                 else:
                     stu_absent[uid] += 1
+            total_published_max += max_m
             present_cnt = len(present_marks)
             absent_cnt = len(enrolled_ids) - present_cnt
             assessment_stats.append(
@@ -1516,8 +1516,11 @@ class SqlAssessmentRepository:
         rank_inputs: list[tuple[UUID, str, float | None]] = []
         pct_by_student: dict[UUID, float | None] = {}
         for uid, s_name, _ in enrolled:
-            mx = stu_max[uid]
-            pct = round((stu_awarded[uid] / mx) * 100.0, 2) if mx > 0 else None
+            pct = (
+                round((stu_awarded[uid] / total_published_max) * 100.0, 2)
+                if (total_published_max > 0 and stu_completed[uid] > 0)
+                else None
+            )
             pct_by_student[uid] = pct
             rank_inputs.append((uid, s_name, pct))
         ranks = self._competition_ranks(rank_inputs)
@@ -1536,7 +1539,7 @@ class SqlAssessmentRepository:
                     published_assessments_count=len(pubs),
                     absent_count=stu_absent[uid],
                     total_awarded_marks=round(stu_awarded[uid], 2),
-                    total_max_marks=round(stu_max[uid], 2),
+                    total_max_marks=round(total_published_max, 2),
                     percentage=pct_by_student[uid],
                 )
             )
@@ -1603,28 +1606,27 @@ class SqlAssessmentRepository:
 
         for oid, off_name, subj_name in sec_offerings:
             off_pubs = pubs_by_off.get(oid, [])
+            off_pub_max = sum(float(a.total_marks) for a, _ in off_pubs)
             enr_set = enrolled_by_off.get(oid, set())
             off_pcts: list[float] = []
             present_slots = 0
             absent_slots = 0
             for uid in enr_set:
                 aw_sum = 0.0
-                mx_sum = 0.0
                 comp = 0
                 abs_c = 0
                 for _, p in off_pubs:
                     entry = (p.results_snapshot or {}).get(str(uid))
                     if entry is not None:
                         aw_sum += float(entry["awarded_total_marks"])  # type: ignore[arg-type]
-                        mx_sum += float(entry["max_total_marks"])  # type: ignore[arg-type]
                         comp += 1
                         present_slots += 1
                     else:
                         abs_c += 1
                         absent_slots += 1
-                stu_off_stats[(uid, oid)] = (aw_sum, mx_sum, comp, abs_c)
-                if mx_sum > 0:
-                    off_pcts.append(round((aw_sum / mx_sum) * 100.0, 2))
+                stu_off_stats[(uid, oid)] = (aw_sum, off_pub_max, comp, abs_c)
+                if off_pub_max > 0 and comp > 0:
+                    off_pcts.append(round((aw_sum / off_pub_max) * 100.0, 2))
             subj_summaries.append(
                 ClassSubjectPerformanceSummary(
                     offering_id=oid,
@@ -1664,10 +1666,18 @@ class SqlAssessmentRepository:
                         subject_name=subj_name,
                         assessments_completed=comp,
                         published_assessments_count=off_pubs_len,
-                        percentage=round((aw / mx) * 100.0, 2) if mx > 0 else None,
+                        percentage=(
+                            round((aw / mx) * 100.0, 2)
+                            if (mx > 0 and comp > 0)
+                            else None
+                        ),
                     )
                 )
-            ov_pct = round((tot_aw / tot_mx) * 100.0, 2) if tot_mx > 0 else None
+            ov_pct = (
+                round((tot_aw / tot_mx) * 100.0, 2)
+                if (tot_mx > 0 and tot_comp > 0)
+                else None
+            )
             stu_totals[uid] = (tot_aw, tot_mx, tot_comp, tot_pub, tot_abs, ov_pct, subj_scores)
             rank_inputs.append((uid, s_name, ov_pct))
 

@@ -12,6 +12,8 @@ from .schemas import (
     AssessmentEvaluationDashboardResponse,
     AttemptEvaluationDetail,
     AttemptEvaluationSaveRequest,
+    ClassPerformanceDashboardResponse,
+    InstitutionPerformanceDashboardResponse,
     OfficialAssessmentCreateRequest,
     OfficialAssessmentDetail,
     OfficialAssessmentListResponse,
@@ -21,7 +23,9 @@ from .schemas import (
     OfficialAttemptSubmitRequest,
     ResultPublicationSummary,
     ResultPublishRequest,
+    StudentPersonalPerformanceResponse,
     StudentPublishedResultDetail,
+    SubjectPerformanceDashboardResponse,
 )
 
 
@@ -282,5 +286,55 @@ def build_assessments_router(access: TransactionalAccess) -> APIRouter:
         ref = ResourceRef(tenant_id=tenant_id, kind="assessment", resource_id=assessment_id)
         with access.transaction(_token(bearer), "assessment.result.read", ref) as scope:
             return _repo(scope).get_my_published_result(scope.context, assessment_id)
+
+    @router.get(
+        "/tenants/{tenant_id}/offerings/{offering_id}/performance",
+        response_model=SubjectPerformanceDashboardResponse,
+    )
+    def get_offering_performance(
+        tenant_id: UUID,
+        offering_id: UUID,
+        bearer: HTTPAuthorizationCredentials | None = bearer_dep,
+    ) -> SubjectPerformanceDashboardResponse:
+        ref = ResourceRef(tenant_id=tenant_id, kind="offering", resource_id=offering_id)
+        with access.transaction(_token(bearer), "assessment.performance.read", ref) as scope:
+            return _repo(scope).get_subject_performance(scope.context, offering_id)
+
+    @router.get(
+        "/tenants/{tenant_id}/sections/{section_id}/performance",
+        response_model=ClassPerformanceDashboardResponse,
+    )
+    def get_section_performance(
+        tenant_id: UUID,
+        section_id: UUID,
+        bearer: HTTPAuthorizationCredentials | None = bearer_dep,
+    ) -> ClassPerformanceDashboardResponse:
+        ref = ResourceRef(tenant_id=tenant_id, kind="section", resource_id=section_id)
+        with access.transaction(_token(bearer), "section.performance.read", ref) as scope:
+            return _repo(scope).get_class_performance(scope.context, section_id)
+
+    @router.get(
+        "/tenants/{tenant_id}/my-performance",
+        response_model=StudentPersonalPerformanceResponse,
+    )
+    def get_my_performance(
+        tenant_id: UUID,
+        bearer: HTTPAuthorizationCredentials | None = bearer_dep,
+    ) -> StudentPersonalPerformanceResponse:
+        ref = ResourceRef(tenant_id=tenant_id, kind="institution", resource_id=tenant_id)
+        with access.transaction(_token(bearer), "student.performance.read", ref) as scope:
+            return _repo(scope).get_student_personal_performance(scope.context)
+
+    @router.get(
+        "/tenants/{tenant_id}/institution-performance",
+        response_model=InstitutionPerformanceDashboardResponse,
+    )
+    def get_institution_performance(
+        tenant_id: UUID,
+        bearer: HTTPAuthorizationCredentials | None = bearer_dep,
+    ) -> InstitutionPerformanceDashboardResponse:
+        ref = ResourceRef(tenant_id=tenant_id, kind="institution", resource_id=tenant_id)
+        with access.transaction(_token(bearer), "institution.performance.read", ref) as scope:
+            return _repo(scope).get_institution_performance(scope.context)
 
     return router

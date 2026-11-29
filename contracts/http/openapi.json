@@ -218,6 +218,105 @@
         "title": "AssessmentEvaluationDashboardResponse",
         "type": "object"
       },
+      "AssessmentPerformanceStats": {
+        "additionalProperties": false,
+        "properties": {
+          "absent_count": {
+            "title": "Absent Count",
+            "type": "integer"
+          },
+          "assessment_id": {
+            "format": "uuid",
+            "title": "Assessment Id",
+            "type": "string"
+          },
+          "average_marks": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Marks"
+          },
+          "average_percentage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Percentage"
+          },
+          "highest_percentage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Highest Percentage"
+          },
+          "kind": {
+            "enum": [
+              "quiz",
+              "examination"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "lowest_percentage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lowest Percentage"
+          },
+          "max_marks": {
+            "title": "Max Marks",
+            "type": "number"
+          },
+          "present_count": {
+            "title": "Present Count",
+            "type": "integer"
+          },
+          "published_at": {
+            "format": "date-time",
+            "title": "Published At",
+            "type": "string"
+          },
+          "result_version": {
+            "title": "Result Version",
+            "type": "integer"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assessment_id",
+          "title",
+          "kind",
+          "result_version",
+          "published_at",
+          "max_marks",
+          "present_count",
+          "absent_count"
+        ],
+        "title": "AssessmentPerformanceStats",
+        "type": "object"
+      },
       "AssessmentQuestionInput": {
         "additionalProperties": false,
         "properties": {
@@ -1770,6 +1869,241 @@
           "active"
         ],
         "title": "ClassCoordinatorSummary",
+        "type": "object"
+      },
+      "ClassPerformanceDashboardResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "class_average_percentage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Class Average Percentage"
+          },
+          "published_assessments_count": {
+            "title": "Published Assessments Count",
+            "type": "integer"
+          },
+          "rankings": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ClassStudentPerformanceRow"
+            },
+            "title": "Rankings",
+            "type": "array"
+          },
+          "section_id": {
+            "format": "uuid",
+            "title": "Section Id",
+            "type": "string"
+          },
+          "section_name": {
+            "title": "Section Name",
+            "type": "string"
+          },
+          "subjects": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ClassSubjectPerformanceSummary"
+            },
+            "title": "Subjects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "section_id",
+          "section_name",
+          "published_assessments_count"
+        ],
+        "title": "ClassPerformanceDashboardResponse",
+        "type": "object"
+      },
+      "ClassStudentPerformanceRow": {
+        "additionalProperties": false,
+        "properties": {
+          "absent_count": {
+            "title": "Absent Count",
+            "type": "integer"
+          },
+          "assessments_completed": {
+            "title": "Assessments Completed",
+            "type": "integer"
+          },
+          "overall_percentage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overall Percentage"
+          },
+          "published_assessments_count": {
+            "title": "Published Assessments Count",
+            "type": "integer"
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank"
+          },
+          "roll_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roll Number"
+          },
+          "student_name": {
+            "title": "Student Name",
+            "type": "string"
+          },
+          "student_user_id": {
+            "format": "uuid",
+            "title": "Student User Id",
+            "type": "string"
+          },
+          "subjects": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ClassStudentSubjectScore"
+            },
+            "title": "Subjects",
+            "type": "array"
+          },
+          "tied": {
+            "default": false,
+            "title": "Tied",
+            "type": "boolean"
+          },
+          "total_awarded_marks": {
+            "title": "Total Awarded Marks",
+            "type": "number"
+          },
+          "total_max_marks": {
+            "title": "Total Max Marks",
+            "type": "number"
+          }
+        },
+        "required": [
+          "student_user_id",
+          "student_name",
+          "assessments_completed",
+          "published_assessments_count",
+          "absent_count",
+          "total_awarded_marks",
+          "total_max_marks"
+        ],
+        "title": "ClassStudentPerformanceRow",
+        "type": "object"
+      },
+      "ClassStudentSubjectScore": {
+        "additionalProperties": false,
+        "properties": {
+          "assessments_completed": {
+            "title": "Assessments Completed",
+            "type": "integer"
+          },
+          "offering_id": {
+            "format": "uuid",
+            "title": "Offering Id",
+            "type": "string"
+          },
+          "percentage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percentage"
+          },
+          "published_assessments_count": {
+            "title": "Published Assessments Count",
+            "type": "integer"
+          },
+          "subject_name": {
+            "title": "Subject Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "offering_id",
+          "subject_name",
+          "assessments_completed",
+          "published_assessments_count"
+        ],
+        "title": "ClassStudentSubjectScore",
+        "type": "object"
+      },
+      "ClassSubjectPerformanceSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "absent_count": {
+            "title": "Absent Count",
+            "type": "integer"
+          },
+          "average_percentage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Percentage"
+          },
+          "offering_id": {
+            "format": "uuid",
+            "title": "Offering Id",
+            "type": "string"
+          },
+          "offering_name": {
+            "title": "Offering Name",
+            "type": "string"
+          },
+          "present_count": {
+            "title": "Present Count",
+            "type": "integer"
+          },
+          "published_assessments_count": {
+            "title": "Published Assessments Count",
+            "type": "integer"
+          },
+          "subject_name": {
+            "title": "Subject Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "offering_id",
+          "offering_name",
+          "subject_name",
+          "published_assessments_count",
+          "present_count",
+          "absent_count"
+        ],
+        "title": "ClassSubjectPerformanceSummary",
         "type": "object"
       },
       "ClassroomAnnouncementCreate": {
@@ -4404,6 +4738,100 @@
           "active"
         ],
         "title": "InstitutionInfo",
+        "type": "object"
+      },
+      "InstitutionOfferingPerformanceRow": {
+        "additionalProperties": false,
+        "properties": {
+          "average_percentage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Percentage"
+          },
+          "enrolled_count": {
+            "title": "Enrolled Count",
+            "type": "integer"
+          },
+          "offering_id": {
+            "format": "uuid",
+            "title": "Offering Id",
+            "type": "string"
+          },
+          "offering_name": {
+            "title": "Offering Name",
+            "type": "string"
+          },
+          "published_assessments_count": {
+            "title": "Published Assessments Count",
+            "type": "integer"
+          },
+          "section_name": {
+            "title": "Section Name",
+            "type": "string"
+          },
+          "subject_name": {
+            "title": "Subject Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "offering_id",
+          "offering_name",
+          "subject_name",
+          "section_name",
+          "enrolled_count",
+          "published_assessments_count"
+        ],
+        "title": "InstitutionOfferingPerformanceRow",
+        "type": "object"
+      },
+      "InstitutionPerformanceDashboardResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "institution_average_percentage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Institution Average Percentage"
+          },
+          "offerings": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/InstitutionOfferingPerformanceRow"
+            },
+            "title": "Offerings",
+            "type": "array"
+          },
+          "offerings_with_results": {
+            "title": "Offerings With Results",
+            "type": "integer"
+          },
+          "total_offerings": {
+            "title": "Total Offerings",
+            "type": "integer"
+          },
+          "total_published_assessments": {
+            "title": "Total Published Assessments",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_offerings",
+          "offerings_with_results",
+          "total_published_assessments"
+        ],
+        "title": "InstitutionPerformanceDashboardResponse",
         "type": "object"
       },
       "InstitutionRole": {
@@ -12970,6 +13398,155 @@
         "title": "StructuredLessonOutline",
         "type": "object"
       },
+      "StudentPerformanceTrendPoint": {
+        "additionalProperties": false,
+        "properties": {
+          "assessment_id": {
+            "format": "uuid",
+            "title": "Assessment Id",
+            "type": "string"
+          },
+          "awarded_marks": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Awarded Marks"
+          },
+          "kind": {
+            "enum": [
+              "quiz",
+              "examination"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "max_marks": {
+            "title": "Max Marks",
+            "type": "number"
+          },
+          "offering_id": {
+            "format": "uuid",
+            "title": "Offering Id",
+            "type": "string"
+          },
+          "percentage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percentage"
+          },
+          "published_at": {
+            "format": "date-time",
+            "title": "Published At",
+            "type": "string"
+          },
+          "result_version": {
+            "title": "Result Version",
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "present",
+              "absent"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "subject_name": {
+            "title": "Subject Name",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assessment_id",
+          "offering_id",
+          "subject_name",
+          "title",
+          "kind",
+          "result_version",
+          "published_at",
+          "status",
+          "max_marks"
+        ],
+        "title": "StudentPerformanceTrendPoint",
+        "type": "object"
+      },
+      "StudentPersonalPerformanceResponse": {
+        "additionalProperties": false,
+        "description": "Student-only performance summary; never exposes peer names or marks.",
+        "properties": {
+          "absent_count": {
+            "title": "Absent Count",
+            "type": "integer"
+          },
+          "assessments_completed": {
+            "title": "Assessments Completed",
+            "type": "integer"
+          },
+          "overall_percentage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overall Percentage"
+          },
+          "published_assessments_count": {
+            "title": "Published Assessments Count",
+            "type": "integer"
+          },
+          "subjects": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/StudentSubjectPerformanceSummary"
+            },
+            "title": "Subjects",
+            "type": "array"
+          },
+          "total_awarded_marks": {
+            "title": "Total Awarded Marks",
+            "type": "number"
+          },
+          "total_max_marks": {
+            "title": "Total Max Marks",
+            "type": "number"
+          },
+          "trends": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/StudentPerformanceTrendPoint"
+            },
+            "title": "Trends",
+            "type": "array"
+          }
+        },
+        "required": [
+          "assessments_completed",
+          "published_assessments_count",
+          "absent_count",
+          "total_awarded_marks",
+          "total_max_marks"
+        ],
+        "title": "StudentPersonalPerformanceResponse",
+        "type": "object"
+      },
       "StudentProfileSummary": {
         "additionalProperties": false,
         "properties": {
@@ -13633,6 +14210,176 @@
         "title": "StudentSafeQuizQuestion",
         "type": "object"
       },
+      "StudentSubjectPerformanceSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "absent_count": {
+            "title": "Absent Count",
+            "type": "integer"
+          },
+          "assessments_completed": {
+            "title": "Assessments Completed",
+            "type": "integer"
+          },
+          "cohort_size": {
+            "title": "Cohort Size",
+            "type": "integer"
+          },
+          "offering_id": {
+            "format": "uuid",
+            "title": "Offering Id",
+            "type": "string"
+          },
+          "offering_name": {
+            "title": "Offering Name",
+            "type": "string"
+          },
+          "percentage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percentage"
+          },
+          "published_assessments_count": {
+            "title": "Published Assessments Count",
+            "type": "integer"
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank"
+          },
+          "section_name": {
+            "title": "Section Name",
+            "type": "string"
+          },
+          "subject_name": {
+            "title": "Subject Name",
+            "type": "string"
+          },
+          "tied": {
+            "default": false,
+            "title": "Tied",
+            "type": "boolean"
+          },
+          "total_awarded_marks": {
+            "title": "Total Awarded Marks",
+            "type": "number"
+          },
+          "total_max_marks": {
+            "title": "Total Max Marks",
+            "type": "number"
+          }
+        },
+        "required": [
+          "offering_id",
+          "offering_name",
+          "subject_name",
+          "section_name",
+          "cohort_size",
+          "assessments_completed",
+          "published_assessments_count",
+          "absent_count",
+          "total_awarded_marks",
+          "total_max_marks"
+        ],
+        "title": "StudentSubjectPerformanceSummary",
+        "type": "object"
+      },
+      "StudentSubjectRankingRow": {
+        "additionalProperties": false,
+        "properties": {
+          "absent_count": {
+            "title": "Absent Count",
+            "type": "integer"
+          },
+          "assessments_completed": {
+            "title": "Assessments Completed",
+            "type": "integer"
+          },
+          "percentage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Percentage"
+          },
+          "published_assessments_count": {
+            "title": "Published Assessments Count",
+            "type": "integer"
+          },
+          "rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rank"
+          },
+          "roll_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roll Number"
+          },
+          "student_name": {
+            "title": "Student Name",
+            "type": "string"
+          },
+          "student_user_id": {
+            "format": "uuid",
+            "title": "Student User Id",
+            "type": "string"
+          },
+          "tied": {
+            "default": false,
+            "title": "Tied",
+            "type": "boolean"
+          },
+          "total_awarded_marks": {
+            "title": "Total Awarded Marks",
+            "type": "number"
+          },
+          "total_max_marks": {
+            "title": "Total Max Marks",
+            "type": "number"
+          }
+        },
+        "required": [
+          "student_user_id",
+          "student_name",
+          "assessments_completed",
+          "published_assessments_count",
+          "absent_count",
+          "total_awarded_marks",
+          "total_max_marks"
+        ],
+        "title": "StudentSubjectRankingRow",
+        "type": "object"
+      },
       "StudentSummary": {
         "additionalProperties": false,
         "properties": {
@@ -13800,6 +14547,73 @@
           }
         },
         "title": "SubjectOfferingUpdate",
+        "type": "object"
+      },
+      "SubjectPerformanceDashboardResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "assessments": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/AssessmentPerformanceStats"
+            },
+            "title": "Assessments",
+            "type": "array"
+          },
+          "average_percentage": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Percentage"
+          },
+          "enrolled_count": {
+            "title": "Enrolled Count",
+            "type": "integer"
+          },
+          "offering_id": {
+            "format": "uuid",
+            "title": "Offering Id",
+            "type": "string"
+          },
+          "offering_name": {
+            "title": "Offering Name",
+            "type": "string"
+          },
+          "published_assessments_count": {
+            "title": "Published Assessments Count",
+            "type": "integer"
+          },
+          "rankings": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/StudentSubjectRankingRow"
+            },
+            "title": "Rankings",
+            "type": "array"
+          },
+          "section_name": {
+            "title": "Section Name",
+            "type": "string"
+          },
+          "subject_name": {
+            "title": "Subject Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "offering_id",
+          "offering_name",
+          "subject_name",
+          "section_name",
+          "enrolled_count",
+          "published_assessments_count"
+        ],
+        "title": "SubjectPerformanceDashboardResponse",
         "type": "object"
       },
       "SubjectSummary": {
@@ -21603,6 +22417,114 @@
         ]
       }
     },
+    "/api/v1/tenants/{tenant_id}/institution-performance": {
+      "get": {
+        "operationId": "get_institution_performance_api_v1_tenants__tenant_id__institution_performance_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstitutionPerformanceDashboardResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Institution Performance",
+        "tags": [
+          "assessments"
+        ]
+      }
+    },
     "/api/v1/tenants/{tenant_id}/jobs/{job_id}": {
       "get": {
         "operationId": "readWorkflowJob",
@@ -25478,6 +26400,114 @@
         ]
       }
     },
+    "/api/v1/tenants/{tenant_id}/my-performance": {
+      "get": {
+        "operationId": "get_my_performance_api_v1_tenants__tenant_id__my_performance_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudentPersonalPerformanceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get My Performance",
+        "tags": [
+          "assessments"
+        ]
+      }
+    },
     "/api/v1/tenants/{tenant_id}/my-responsibilities": {
       "get": {
         "operationId": "readMyResponsibilities",
@@ -27432,6 +28462,124 @@
         "summary": "Post Offering Lifecycle",
         "tags": [
           "academics"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/offerings/{offering_id}/performance": {
+      "get": {
+        "operationId": "get_offering_performance_api_v1_tenants__tenant_id__offerings__offering_id__performance_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "offering_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Offering Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubjectPerformanceDashboardResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Offering Performance",
+        "tags": [
+          "assessments"
         ]
       }
     },
@@ -30462,6 +31610,124 @@
         "summary": "Post Section Lifecycle",
         "tags": [
           "academics"
+        ]
+      }
+    },
+    "/api/v1/tenants/{tenant_id}/sections/{section_id}/performance": {
+      "get": {
+        "operationId": "get_section_performance_api_v1_tenants__tenant_id__sections__section_id__performance_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "section_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Section Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClassPerformanceDashboardResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Section Performance",
+        "tags": [
+          "assessments"
         ]
       }
     },

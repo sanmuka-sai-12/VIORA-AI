@@ -380,3 +380,171 @@ class StudentPublishedResultDetail(BaseModel):
     max_total_marks: float
     overall_feedback: str | None = None
     questions: tuple[StudentQuestionResultView, ...] = ()
+
+
+class AssessmentPerformanceStats(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    assessment_id: UUID
+    title: str
+    kind: AssessmentKind
+    result_version: int
+    published_at: datetime
+    max_marks: float
+    present_count: int
+    absent_count: int
+    average_marks: float | None = None
+    average_percentage: float | None = None
+    highest_percentage: float | None = None
+    lowest_percentage: float | None = None
+
+
+class StudentSubjectRankingRow(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    rank: int | None = None
+    tied: bool = False
+    student_user_id: UUID
+    student_name: str
+    roll_number: str | None = None
+    assessments_completed: int
+    published_assessments_count: int
+    absent_count: int
+    total_awarded_marks: float
+    total_max_marks: float
+    percentage: float | None = None
+
+
+class SubjectPerformanceDashboardResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    offering_id: UUID
+    offering_name: str
+    subject_name: str
+    section_name: str
+    enrolled_count: int
+    published_assessments_count: int
+    average_percentage: float | None = None
+    assessments: tuple[AssessmentPerformanceStats, ...] = ()
+    rankings: tuple[StudentSubjectRankingRow, ...] = ()
+
+
+class ClassSubjectPerformanceSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    offering_id: UUID
+    offering_name: str
+    subject_name: str
+    published_assessments_count: int
+    present_count: int
+    absent_count: int
+    average_percentage: float | None = None
+
+
+class ClassStudentSubjectScore(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    offering_id: UUID
+    subject_name: str
+    assessments_completed: int
+    published_assessments_count: int
+    percentage: float | None = None
+
+
+class ClassStudentPerformanceRow(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    rank: int | None = None
+    tied: bool = False
+    student_user_id: UUID
+    student_name: str
+    roll_number: str | None = None
+    assessments_completed: int
+    published_assessments_count: int
+    absent_count: int
+    total_awarded_marks: float
+    total_max_marks: float
+    overall_percentage: float | None = None
+    subjects: tuple[ClassStudentSubjectScore, ...] = ()
+
+
+class ClassPerformanceDashboardResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    section_id: UUID
+    section_name: str
+    published_assessments_count: int
+    class_average_percentage: float | None = None
+    subjects: tuple[ClassSubjectPerformanceSummary, ...] = ()
+    rankings: tuple[ClassStudentPerformanceRow, ...] = ()
+
+
+class StudentSubjectPerformanceSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    offering_id: UUID
+    offering_name: str
+    subject_name: str
+    section_name: str
+    rank: int | None = None
+    cohort_size: int
+    tied: bool = False
+    assessments_completed: int
+    published_assessments_count: int
+    absent_count: int
+    total_awarded_marks: float
+    total_max_marks: float
+    percentage: float | None = None
+
+
+class StudentPerformanceTrendPoint(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    assessment_id: UUID
+    offering_id: UUID
+    subject_name: str
+    title: str
+    kind: AssessmentKind
+    result_version: int
+    published_at: datetime
+    status: Literal["present", "absent"]
+    awarded_marks: float | None = None
+    max_marks: float
+    percentage: float | None = None
+
+
+class StudentPersonalPerformanceResponse(BaseModel):
+    """Student-only performance summary; never exposes peer names or marks."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    assessments_completed: int
+    published_assessments_count: int
+    absent_count: int
+    total_awarded_marks: float
+    total_max_marks: float
+    overall_percentage: float | None = None
+    subjects: tuple[StudentSubjectPerformanceSummary, ...] = ()
+    trends: tuple[StudentPerformanceTrendPoint, ...] = ()
+
+
+class InstitutionOfferingPerformanceRow(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    offering_id: UUID
+    offering_name: str
+    subject_name: str
+    section_name: str
+    enrolled_count: int
+    published_assessments_count: int
+    average_percentage: float | None = None
+
+
+class InstitutionPerformanceDashboardResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    total_offerings: int
+    offerings_with_results: int
+    total_published_assessments: int
+    institution_average_percentage: float | None = None
+    offerings: tuple[InstitutionOfferingPerformanceRow, ...] = ()

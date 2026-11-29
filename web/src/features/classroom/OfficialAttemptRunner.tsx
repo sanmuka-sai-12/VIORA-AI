@@ -236,9 +236,11 @@ export function OfficialAttemptRunner({
   const toggleMark = (qid: string) => {
     if (!isEditable) return;
     dirtyRef.current = true;
-    setMarked((prev) =>
-      prev.includes(qid) ? prev.filter((id) => id !== qid) : [...prev, qid],
-    );
+    const next = markedRef.current.includes(qid)
+      ? markedRef.current.filter((id) => id !== qid)
+      : [...markedRef.current, qid];
+    markedRef.current = next;
+    setMarked(next);
   };
 
   return (
@@ -390,13 +392,15 @@ export function OfficialAttemptRunner({
                         checked={selected}
                         onChange={() => {
                           dirtyRef.current = true;
-                          setResponses((prev) => ({
-                            ...prev,
+                          const next = {
+                            ...responsesRef.current,
                             [activeQ.question_id]: {
                               selected_option_id: opt.option_id,
                               text_response: null,
                             },
-                          }));
+                          };
+                          responsesRef.current = next;
+                          setResponses(next);
                         }}
                       />
                       <span>{opt.text}</span>
@@ -414,13 +418,15 @@ export function OfficialAttemptRunner({
                 onChange={(e) => {
                   const val = e.target.value;
                   dirtyRef.current = true;
-                  setResponses((prev) => ({
-                    ...prev,
+                  const next = {
+                    ...responsesRef.current,
                     [activeQ.question_id]: {
                       selected_option_id: null,
                       text_response: val,
                     },
-                  }));
+                  };
+                  responsesRef.current = next;
+                  setResponses(next);
                 }}
               />
             )}

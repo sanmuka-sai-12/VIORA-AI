@@ -20,12 +20,14 @@ import {
 import { useTenant } from "../../tenant/TenantContext";
 import { useActionFeedback } from "../common/useActionFeedback";
 import { writeClassroomMaterialHandoff } from "../learning/learningSessionState";
+import { StudentPerformancePanel } from "../classroom/PerformanceDashboards";
 
 type DashboardTab =
   | "overview"
   | "subjects"
   | "materials"
   | "announcements"
+  | "performance"
   | "profile";
 
 interface ClassroomMaterialItem extends SourceSummary {
@@ -373,6 +375,7 @@ export function StudentInstitutionalDashboard({
               { id: "subjects", label: `My Subjects (${offerings.length})` },
               { id: "materials", label: `Study Materials (${materials.length})` },
               { id: "announcements", label: `Announcements (${announcements.length})` },
+              { id: "performance", label: "Performance" },
               { id: "profile", label: "My Profile" },
             ] as const
           ).map((item) => (
@@ -863,6 +866,10 @@ export function StudentInstitutionalDashboard({
               </div>
             )}
           </section>
+        )}
+
+        {!loading && !error && tab === "performance" && tenantId && (
+          <StudentPerformancePanel tenantId={tenantId} />
         )}
 
         {!loading && !error && tab === "profile" && (

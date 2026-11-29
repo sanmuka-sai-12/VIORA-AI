@@ -18,7 +18,7 @@ INSTITUTION_ADMIN_ACTIONS = frozenset({
     "department.create", "department.list", "programme.create", "programme.list",
     "academic_year.create", "academic_year.list", "semester.list", "section.list",
     "subject.create", "subject.list", "offering.list",
-    "student.directory.list", "faculty.directory.list",
+    "student.directory.list", "faculty.directory.list", "institution.performance.read",
 })
 ENTITY_ADMIN_ACTIONS: dict[str, frozenset[str]] = {
     "campus": frozenset({"campus.read", "campus.update", "campus.lifecycle", "campus.department.create"}),
@@ -35,7 +35,7 @@ ENTITY_ADMIN_ACTIONS: dict[str, frozenset[str]] = {
     "section": frozenset({
         "section.read", "section.update_metadata", "section.update", "section.lifecycle",
         "section.offering.create", "section.coordinator.assign", "section.coordinator.list",
-        "section.coordinator.revoke", "section.roster.read",
+        "section.coordinator.revoke", "section.roster.read", "section.performance.read",
     }),
     "subject": frozenset({"subject.read", "subject.update", "subject.lifecycle"}),
     "offering": frozenset({
@@ -43,7 +43,7 @@ ENTITY_ADMIN_ACTIONS: dict[str, frozenset[str]] = {
         "offering.teacher.list", "offering.teacher.revoke", "offering.enrolment.create",
         "offering.enrolment.list", "offering.enrolment.withdraw",
         "announcement.list", "announcement.create", "announcement.update", "announcement.delete",
-        "assessment.list", "assessment.create",
+        "assessment.list", "assessment.create", "assessment.performance.read",
     }),
 }
 ACTIVE_PARENT_REQUIRED_ACTIONS = frozenset({
@@ -159,7 +159,7 @@ class Policy:
             dept_id = self.institutions.entity_department(tenant, resource.kind, target)
             return dept_id is not None and self.institutions.heads_department(tenant, actor, dept_id)
         if resource.kind == "section" and "class_coordinator" in roles and action in {
-            "section.read", "section.update_metadata", "section.coordinator.list", "section.roster.read",
+            "section.read", "section.update_metadata", "section.coordinator.list", "section.roster.read", "section.performance.read",
         }:
             return self.institutions.coordinates_section(tenant, actor, target)
         if resource.kind == "offering":
@@ -220,6 +220,8 @@ class Policy:
             return bool(roles & {"department_head", "class_coordinator", "subject_teacher"})
         if action == "guardian_link.list":
             return bool(roles & {"student", "guardian"})
+        if action == "student.performance.read":
+            return "student" in roles
         return action == "knowledge.retrieve" and bool(
             roles & {"subject_teacher", "student"}
         )
@@ -290,6 +292,11 @@ class Policy:
             return active and (t_ok or s_ok)
 
         if action in {"announcement.create", "announcement.update", "announcement.delete", "assessment.create"}:
+            if not has_teacher:
+                return False
+            active, t_ok, _ = self._offering_access_state(tenant, actor, target, need_teacher=True, need_student=False)
+            return active and t_ok
+        if action == "assessment.performance.read":
             if not has_teacher:
                 return False
             active, t_ok, _ = self._offering_access_state(tenant, actor, target, need_teacher=True, need_student=False)

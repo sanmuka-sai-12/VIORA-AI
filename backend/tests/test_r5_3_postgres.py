@@ -460,3 +460,4 @@ def test_r53_evaluation_mcq_scoring_incomplete_guard_and_versioned_results(
         ).json()
         assert s1_v2["result_version"] == 2
         assert s1_v2["awarded_total_marks"] == 6.5
+

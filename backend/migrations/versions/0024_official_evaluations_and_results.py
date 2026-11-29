@@ -238,3 +238,4 @@ def downgrade() -> None:
 
     op.drop_column("official_assessments", "results_published_at")
     op.drop_column("official_assessments", "latest_result_version")
+

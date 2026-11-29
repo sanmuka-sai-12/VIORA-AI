@@ -22,13 +22,20 @@ from .models import (
 from .schemas import (
     AssessmentAccessInfo,
     AssessmentEvaluationDashboardResponse,
+    AssessmentPerformanceStats,
     AssessmentQuestionInput,
     AssessmentQuestionStudentView,
     AttemptAccessInfo,
     AttemptEvaluationDetail,
     AttemptEvaluationSaveRequest,
     AttemptEvaluationSummary,
+    ClassPerformanceDashboardResponse,
+    ClassStudentPerformanceRow,
+    ClassStudentSubjectScore,
+    ClassSubjectPerformanceSummary,
     EvaluationStatus,
+    InstitutionOfferingPerformanceRow,
+    InstitutionPerformanceDashboardResponse,
     McqOptionInput,
     OfficialAssessmentCreateRequest,
     OfficialAssessmentDetail,
@@ -41,9 +48,14 @@ from .schemas import (
     QuestionEvaluationDetail,
     ResultPublicationSummary,
     ResultPublishRequest,
+    StudentPerformanceTrendPoint,
+    StudentPersonalPerformanceResponse,
     StudentPublishedResultDetail,
     StudentQuestionResponse,
     StudentQuestionResultView,
+    StudentSubjectPerformanceSummary,
+    StudentSubjectRankingRow,
+    SubjectPerformanceDashboardResponse,
 )
 
 
@@ -1376,4 +1388,462 @@ class SqlAssessmentRepository:
             max_total_marks=float(entry["max_total_marks"]),  # type: ignore[arg-type]
             overall_feedback=entry.get("overall_feedback"),  # type: ignore[arg-type]
             questions=q_views,
+        )
+
+    def _latest_publications_for_offerings(
+        self, tenant_id: UUID, offering_ids: list[UUID]
+    ) -> list[tuple[OfficialAssessment, OfficialAssessmentResultPublication]]:
+        if not offering_ids:
+            return []
+        assessments = self.session.scalars(
+            select(OfficialAssessment)
+            .where(
+                OfficialAssessment.tenant_id == tenant_id,
+                OfficialAssessment.offering_id.in_(offering_ids),
+                OfficialAssessment.latest_result_version > 0,
+            )
+            .order_by(OfficialAssessment.results_published_at.asc())
+        ).all()
+        if not assessments:
+            return []
+        a_ids = [a.id for a in assessments]
+        pubs = self.session.scalars(
+            select(OfficialAssessmentResultPublication).where(
+                OfficialAssessmentResultPublication.tenant_id == tenant_id,
+                OfficialAssessmentResultPublication.assessment_id.in_(a_ids),
+            )
+        ).all()
+        pub_by_key = {(p.assessment_id, p.version_number): p for p in pubs}
+        out: list[tuple[OfficialAssessment, OfficialAssessmentResultPublication]] = []
+        for a in assessments:
+            pub = pub_by_key.get((a.id, a.latest_result_version))
+            if pub is not None:
+                out.append((a, pub))
+        return out
+
+    @staticmethod
+    def _competition_ranks(
+        items: list[tuple[UUID, str, float | None]],
+    ) -> dict[UUID, tuple[int | None, bool]]:
+        """Assign standard competition ranks (1, 1, 3) descending by percentage."""
+        present = [item for item in items if item[2] is not None]
+        present.sort(key=lambda it: (-it[2], it[1].lower(), str(it[0])))  # type: ignore[operator]
+        ranks: dict[UUID, tuple[int | None, bool]] = {
+            item[0]: (None, False) for item in items if item[2] is None
+        }
+        pct_counts: dict[float, int] = {}
+        for _, _, pct in present:
+            assert pct is not None
+            pct_counts[pct] = pct_counts.get(pct, 0) + 1
+        prev_pct: float | None = None
+        prev_rank = 0
+        for idx, (uid, _, pct) in enumerate(present):
+            assert pct is not None
+            rank = prev_rank if (prev_pct is not None and pct == prev_pct) else (idx + 1)
+            ranks[uid] = (rank, pct_counts[pct] > 1)
+            prev_pct = pct
+            prev_rank = rank
+        return ranks
+
+    def get_subject_performance(
+        self, context: TenantContext, offering_id: UUID
+    ) -> SubjectPerformanceDashboardResponse:
+        from ..institution.public import offering_enrolled_students, offering_metadata
+
+        meta = offering_metadata(self.session, context.tenant_id, offering_id)
+        if meta is None:
+            raise AccessError(404, "offering_not_found", "Subject offering was not found")
+        off_name, subj_name, sec_name = meta
+        enrolled = offering_enrolled_students(
+            self.session, context.tenant_id, offering_id
+        )
+        enrolled_ids = {uid for uid, _, _ in enrolled}
+        pubs = self._latest_publications_for_offerings(context.tenant_id, [offering_id])
+
+        # Per-student accumulators across latest published results
+        stu_awarded: dict[UUID, float] = {uid: 0.0 for uid in enrolled_ids}
+        stu_max: dict[UUID, float] = {uid: 0.0 for uid in enrolled_ids}
+        stu_completed: dict[UUID, int] = {uid: 0 for uid in enrolled_ids}
+        stu_absent: dict[UUID, int] = {uid: 0 for uid in enrolled_ids}
+
+        assessment_stats: list[AssessmentPerformanceStats] = []
+        for assessment, pub in pubs:
+            snapshot = pub.results_snapshot or {}
+            present_pcts: list[float] = []
+            present_marks: list[float] = []
+            max_m = float(assessment.total_marks)
+            for uid in enrolled_ids:
+                entry = snapshot.get(str(uid))
+                if entry is not None:
+                    aw = float(entry["awarded_total_marks"])  # type: ignore[arg-type]
+                    mx = float(entry["max_total_marks"])  # type: ignore[arg-type]
+                    max_m = mx
+                    stu_awarded[uid] += aw
+                    stu_max[uid] += mx
+                    stu_completed[uid] += 1
+                    present_marks.append(aw)
+                    if mx > 0:
+                        present_pcts.append(round((aw / mx) * 100.0, 2))
+                else:
+                    stu_absent[uid] += 1
+            present_cnt = len(present_marks)
+            absent_cnt = len(enrolled_ids) - present_cnt
+            assessment_stats.append(
+                AssessmentPerformanceStats(
+                    assessment_id=assessment.id,
+                    title=assessment.title,
+                    kind=assessment.kind,  # type: ignore[arg-type]
+                    result_version=pub.version_number,
+                    published_at=pub.created_at,
+                    max_marks=max_m,
+                    present_count=present_cnt,
+                    absent_count=absent_cnt,
+                    average_marks=(
+                        round(sum(present_marks) / present_cnt, 2)
+                        if present_cnt > 0
+                        else None
+                    ),
+                    average_percentage=(
+                        round(sum(present_pcts) / len(present_pcts), 2)
+                        if present_pcts
+                        else None
+                    ),
+                    highest_percentage=max(present_pcts) if present_pcts else None,
+                    lowest_percentage=min(present_pcts) if present_pcts else None,
+                )
+            )
+
+        rank_inputs: list[tuple[UUID, str, float | None]] = []
+        pct_by_student: dict[UUID, float | None] = {}
+        for uid, s_name, _ in enrolled:
+            mx = stu_max[uid]
+            pct = round((stu_awarded[uid] / mx) * 100.0, 2) if mx > 0 else None
+            pct_by_student[uid] = pct
+            rank_inputs.append((uid, s_name, pct))
+        ranks = self._competition_ranks(rank_inputs)
+
+        ranking_rows: list[StudentSubjectRankingRow] = []
+        for uid, s_name, s_roll in enrolled:
+            rank, tied = ranks[uid]
+            ranking_rows.append(
+                StudentSubjectRankingRow(
+                    rank=rank,
+                    tied=tied,
+                    student_user_id=uid,
+                    student_name=s_name,
+                    roll_number=s_roll,
+                    assessments_completed=stu_completed[uid],
+                    published_assessments_count=len(pubs),
+                    absent_count=stu_absent[uid],
+                    total_awarded_marks=round(stu_awarded[uid], 2),
+                    total_max_marks=round(stu_max[uid], 2),
+                    percentage=pct_by_student[uid],
+                )
+            )
+        ranking_rows.sort(
+            key=lambda r: (
+                r.rank if r.rank is not None else 10**9,
+                r.roll_number or "~",
+                r.student_name.lower(),
+            )
+        )
+
+        present_student_pcts = [p for p in pct_by_student.values() if p is not None]
+        avg_pct = (
+            round(sum(present_student_pcts) / len(present_student_pcts), 2)
+            if present_student_pcts
+            else None
+        )
+        return SubjectPerformanceDashboardResponse(
+            offering_id=offering_id,
+            offering_name=off_name,
+            subject_name=subj_name,
+            section_name=sec_name,
+            enrolled_count=len(enrolled),
+            published_assessments_count=len(pubs),
+            average_percentage=avg_pct,
+            assessments=tuple(assessment_stats),
+            rankings=tuple(ranking_rows),
+        )
+
+    def get_class_performance(
+        self, context: TenantContext, section_id: UUID
+    ) -> ClassPerformanceDashboardResponse:
+        from ..institution.public import (
+            offering_enrolled_students,
+            section_offerings_metadata,
+        )
+
+        sec_meta = section_offerings_metadata(
+            self.session, context.tenant_id, section_id
+        )
+        if sec_meta is None:
+            raise AccessError(404, "section_not_found", "Section was not found")
+        sec_name, sec_offerings = sec_meta
+        off_ids = [oid for oid, _, _ in sec_offerings]
+        pubs = self._latest_publications_for_offerings(context.tenant_id, off_ids)
+        pubs_by_off: dict[UUID, list[tuple[OfficialAssessment, OfficialAssessmentResultPublication]]] = {
+            oid: [] for oid in off_ids
+        }
+        for a, p in pubs:
+            pubs_by_off.setdefault(a.offering_id, []).append((a, p))
+
+        # Union of active enrolled students across section's offerings
+        students_map: dict[UUID, tuple[str, str | None]] = {}
+        enrolled_by_off: dict[UUID, set[UUID]] = {}
+        for oid, _, _ in sec_offerings:
+            enr = offering_enrolled_students(self.session, context.tenant_id, oid)
+            enrolled_by_off[oid] = {uid for uid, _, _ in enr}
+            for uid, s_name, s_roll in enr:
+                students_map[uid] = (s_name, s_roll)
+
+        subj_summaries: list[ClassSubjectPerformanceSummary] = []
+        # (student_id, off_id) -> (awarded, max, completed, absent)
+        stu_off_stats: dict[tuple[UUID, UUID], tuple[float, float, int, int]] = {}
+
+        for oid, off_name, subj_name in sec_offerings:
+            off_pubs = pubs_by_off.get(oid, [])
+            enr_set = enrolled_by_off.get(oid, set())
+            off_pcts: list[float] = []
+            present_slots = 0
+            absent_slots = 0
+            for uid in enr_set:
+                aw_sum = 0.0
+                mx_sum = 0.0
+                comp = 0
+                abs_c = 0
+                for _, p in off_pubs:
+                    entry = (p.results_snapshot or {}).get(str(uid))
+                    if entry is not None:
+                        aw_sum += float(entry["awarded_total_marks"])  # type: ignore[arg-type]
+                        mx_sum += float(entry["max_total_marks"])  # type: ignore[arg-type]
+                        comp += 1
+                        present_slots += 1
+                    else:
+                        abs_c += 1
+                        absent_slots += 1
+                stu_off_stats[(uid, oid)] = (aw_sum, mx_sum, comp, abs_c)
+                if mx_sum > 0:
+                    off_pcts.append(round((aw_sum / mx_sum) * 100.0, 2))
+            subj_summaries.append(
+                ClassSubjectPerformanceSummary(
+                    offering_id=oid,
+                    offering_name=off_name,
+                    subject_name=subj_name,
+                    published_assessments_count=len(off_pubs),
+                    present_count=present_slots,
+                    absent_count=absent_slots,
+                    average_percentage=(
+                        round(sum(off_pcts) / len(off_pcts), 2) if off_pcts else None
+                    ),
+                )
+            )
+
+        rank_inputs: list[tuple[UUID, str, float | None]] = []
+        stu_totals: dict[UUID, tuple[float, float, int, int, int, float | None, list[ClassStudentSubjectScore]]] = {}
+        for uid, (s_name, _) in students_map.items():
+            tot_aw = 0.0
+            tot_mx = 0.0
+            tot_comp = 0
+            tot_abs = 0
+            tot_pub = 0
+            subj_scores: list[ClassStudentSubjectScore] = []
+            for oid, _, subj_name in sec_offerings:
+                if uid not in enrolled_by_off.get(oid, set()):
+                    continue
+                off_pubs_len = len(pubs_by_off.get(oid, []))
+                tot_pub += off_pubs_len
+                aw, mx, comp, abs_c = stu_off_stats.get((uid, oid), (0.0, 0.0, 0, 0))
+                tot_aw += aw
+                tot_mx += mx
+                tot_comp += comp
+                tot_abs += abs_c
+                subj_scores.append(
+                    ClassStudentSubjectScore(
+                        offering_id=oid,
+                        subject_name=subj_name,
+                        assessments_completed=comp,
+                        published_assessments_count=off_pubs_len,
+                        percentage=round((aw / mx) * 100.0, 2) if mx > 0 else None,
+                    )
+                )
+            ov_pct = round((tot_aw / tot_mx) * 100.0, 2) if tot_mx > 0 else None
+            stu_totals[uid] = (tot_aw, tot_mx, tot_comp, tot_pub, tot_abs, ov_pct, subj_scores)
+            rank_inputs.append((uid, s_name, ov_pct))
+
+        ranks = self._competition_ranks(rank_inputs)
+        rows: list[ClassStudentPerformanceRow] = []
+        for uid, (s_name, s_roll) in students_map.items():
+            tot_aw, tot_mx, tot_comp, tot_pub, tot_abs, ov_pct, subj_scores = stu_totals[uid]
+            rank, tied = ranks[uid]
+            rows.append(
+                ClassStudentPerformanceRow(
+                    rank=rank,
+                    tied=tied,
+                    student_user_id=uid,
+                    student_name=s_name,
+                    roll_number=s_roll,
+                    assessments_completed=tot_comp,
+                    published_assessments_count=tot_pub,
+                    absent_count=tot_abs,
+                    total_awarded_marks=round(tot_aw, 2),
+                    total_max_marks=round(tot_mx, 2),
+                    overall_percentage=ov_pct,
+                    subjects=tuple(subj_scores),
+                )
+            )
+        rows.sort(
+            key=lambda r: (
+                r.rank if r.rank is not None else 10**9,
+                r.roll_number or "~",
+                r.student_name.lower(),
+            )
+        )
+        all_ov = [r.overall_percentage for r in rows if r.overall_percentage is not None]
+        return ClassPerformanceDashboardResponse(
+            section_id=section_id,
+            section_name=sec_name,
+            published_assessments_count=len(pubs),
+            class_average_percentage=(
+                round(sum(all_ov) / len(all_ov), 2) if all_ov else None
+            ),
+            subjects=tuple(subj_summaries),
+            rankings=tuple(rows),
+        )
+
+    def get_student_personal_performance(
+        self, context: TenantContext
+    ) -> StudentPersonalPerformanceResponse:
+        from ..institution.public import student_enrolled_offerings_metadata
+
+        enr_offerings = student_enrolled_offerings_metadata(
+            self.session, context.tenant_id, context.actor_id
+        )
+        subj_summaries: list[StudentSubjectPerformanceSummary] = []
+        trends: list[StudentPerformanceTrendPoint] = []
+        tot_aw = 0.0
+        tot_mx = 0.0
+        tot_comp = 0
+        tot_pub = 0
+        tot_abs = 0
+
+        for oid, off_name, subj_name, sec_name in enr_offerings:
+            subj_perf = self.get_subject_performance(context, oid)
+            my_row = next(
+                (r for r in subj_perf.rankings if r.student_user_id == context.actor_id),
+                None,
+            )
+            cohort_size = sum(1 for r in subj_perf.rankings if r.rank is not None)
+            if my_row is not None:
+                tot_aw += my_row.total_awarded_marks
+                tot_mx += my_row.total_max_marks
+                tot_comp += my_row.assessments_completed
+                tot_pub += my_row.published_assessments_count
+                tot_abs += my_row.absent_count
+                subj_summaries.append(
+                    StudentSubjectPerformanceSummary(
+                        offering_id=oid,
+                        offering_name=off_name,
+                        subject_name=subj_name,
+                        section_name=sec_name,
+                        rank=my_row.rank,
+                        cohort_size=cohort_size,
+                        tied=my_row.tied,
+                        assessments_completed=my_row.assessments_completed,
+                        published_assessments_count=my_row.published_assessments_count,
+                        absent_count=my_row.absent_count,
+                        total_awarded_marks=my_row.total_awarded_marks,
+                        total_max_marks=my_row.total_max_marks,
+                        percentage=my_row.percentage,
+                    )
+                )
+
+            pubs = self._latest_publications_for_offerings(context.tenant_id, [oid])
+            for assessment, pub in pubs:
+                entry = (pub.results_snapshot or {}).get(str(context.actor_id))
+                if entry is not None:
+                    aw = float(entry["awarded_total_marks"])  # type: ignore[arg-type]
+                    mx = float(entry["max_total_marks"])  # type: ignore[arg-type]
+                    trends.append(
+                        StudentPerformanceTrendPoint(
+                            assessment_id=assessment.id,
+                            offering_id=oid,
+                            subject_name=subj_name,
+                            title=assessment.title,
+                            kind=assessment.kind,  # type: ignore[arg-type]
+                            result_version=pub.version_number,
+                            published_at=pub.created_at,
+                            status="present",
+                            awarded_marks=aw,
+                            max_marks=mx,
+                            percentage=round((aw / mx) * 100.0, 2) if mx > 0 else None,
+                        )
+                    )
+                else:
+                    trends.append(
+                        StudentPerformanceTrendPoint(
+                            assessment_id=assessment.id,
+                            offering_id=oid,
+                            subject_name=subj_name,
+                            title=assessment.title,
+                            kind=assessment.kind,  # type: ignore[arg-type]
+                            result_version=pub.version_number,
+                            published_at=pub.created_at,
+                            status="absent",
+                            awarded_marks=None,
+                            max_marks=float(assessment.total_marks),
+                            percentage=None,
+                        )
+                    )
+
+        trends.sort(key=lambda t: t.published_at)
+        return StudentPersonalPerformanceResponse(
+            assessments_completed=tot_comp,
+            published_assessments_count=tot_pub,
+            absent_count=tot_abs,
+            total_awarded_marks=round(tot_aw, 2),
+            total_max_marks=round(tot_mx, 2),
+            overall_percentage=round((tot_aw / tot_mx) * 100.0, 2) if tot_mx > 0 else None,
+            subjects=tuple(subj_summaries),
+            trends=tuple(trends),
+        )
+
+    def get_institution_performance(
+        self, context: TenantContext
+    ) -> InstitutionPerformanceDashboardResponse:
+        from ..institution.public import institution_offerings_metadata
+
+        all_offerings = institution_offerings_metadata(self.session, context.tenant_id)
+        rows: list[InstitutionOfferingPerformanceRow] = []
+        pcts: list[float] = []
+        total_pub = 0
+        with_results = 0
+
+        for oid, _, _, _, _ in all_offerings:
+            subj_perf = self.get_subject_performance(context, oid)
+            total_pub += subj_perf.published_assessments_count
+            if subj_perf.published_assessments_count > 0:
+                with_results += 1
+            if subj_perf.average_percentage is not None:
+                pcts.append(subj_perf.average_percentage)
+            rows.append(
+                InstitutionOfferingPerformanceRow(
+                    offering_id=oid,
+                    offering_name=subj_perf.offering_name,
+                    subject_name=subj_perf.subject_name,
+                    section_name=subj_perf.section_name,
+                    enrolled_count=subj_perf.enrolled_count,
+                    published_assessments_count=subj_perf.published_assessments_count,
+                    average_percentage=subj_perf.average_percentage,
+                )
+            )
+
+        return InstitutionPerformanceDashboardResponse(
+            total_offerings=len(all_offerings),
+            offerings_with_results=with_results,
+            total_published_assessments=total_pub,
+            institution_average_percentage=(
+                round(sum(pcts) / len(pcts), 2) if pcts else None
+            ),
+            offerings=tuple(rows),
         )

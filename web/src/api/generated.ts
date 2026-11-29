@@ -750,6 +750,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/institution-performance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Institution Performance */
+        get: operations["get_institution_performance_api_v1_tenants__tenant_id__institution_performance_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/jobs/{job_id}": {
         parameters: {
             query?: never;
@@ -1230,6 +1247,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenant_id}/my-performance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get My Performance */
+        get: operations["get_my_performance_api_v1_tenants__tenant_id__my_performance_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenant_id}/my-responsibilities": {
         parameters: {
             query?: never;
@@ -1383,6 +1417,23 @@ export interface paths {
         put?: never;
         /** Post Offering Lifecycle */
         post: operations["setOfferingLifecycle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/offerings/{offering_id}/performance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Offering Performance */
+        get: operations["get_offering_performance_api_v1_tenants__tenant_id__offerings__offering_id__performance_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1629,6 +1680,23 @@ export interface paths {
         put?: never;
         /** Post Section Lifecycle */
         post: operations["setSectionLifecycle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenant_id}/sections/{section_id}/performance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Section Performance */
+        get: operations["get_section_performance_api_v1_tenants__tenant_id__sections__section_id__performance_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2333,6 +2401,42 @@ export interface components {
             /** Total Attempts */
             total_attempts: number;
         };
+        /** AssessmentPerformanceStats */
+        AssessmentPerformanceStats: {
+            /** Absent Count */
+            absent_count: number;
+            /**
+             * Assessment Id
+             * Format: uuid
+             */
+            assessment_id: string;
+            /** Average Marks */
+            average_marks?: number | null;
+            /** Average Percentage */
+            average_percentage?: number | null;
+            /** Highest Percentage */
+            highest_percentage?: number | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "quiz" | "examination";
+            /** Lowest Percentage */
+            lowest_percentage?: number | null;
+            /** Max Marks */
+            max_marks: number;
+            /** Present Count */
+            present_count: number;
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+            /** Result Version */
+            result_version: number;
+            /** Title */
+            title: string;
+        };
         /** AssessmentQuestionInput */
         AssessmentQuestionInput: {
             /** Answer Key */
@@ -2980,6 +3084,102 @@ export interface components {
              * Format: uuid
              */
             user_id: string;
+        };
+        /** ClassPerformanceDashboardResponse */
+        ClassPerformanceDashboardResponse: {
+            /** Class Average Percentage */
+            class_average_percentage?: number | null;
+            /** Published Assessments Count */
+            published_assessments_count: number;
+            /**
+             * Rankings
+             * @default []
+             */
+            rankings: components["schemas"]["ClassStudentPerformanceRow"][];
+            /**
+             * Section Id
+             * Format: uuid
+             */
+            section_id: string;
+            /** Section Name */
+            section_name: string;
+            /**
+             * Subjects
+             * @default []
+             */
+            subjects: components["schemas"]["ClassSubjectPerformanceSummary"][];
+        };
+        /** ClassStudentPerformanceRow */
+        ClassStudentPerformanceRow: {
+            /** Absent Count */
+            absent_count: number;
+            /** Assessments Completed */
+            assessments_completed: number;
+            /** Overall Percentage */
+            overall_percentage?: number | null;
+            /** Published Assessments Count */
+            published_assessments_count: number;
+            /** Rank */
+            rank?: number | null;
+            /** Roll Number */
+            roll_number?: string | null;
+            /** Student Name */
+            student_name: string;
+            /**
+             * Student User Id
+             * Format: uuid
+             */
+            student_user_id: string;
+            /**
+             * Subjects
+             * @default []
+             */
+            subjects: components["schemas"]["ClassStudentSubjectScore"][];
+            /**
+             * Tied
+             * @default false
+             */
+            tied: boolean;
+            /** Total Awarded Marks */
+            total_awarded_marks: number;
+            /** Total Max Marks */
+            total_max_marks: number;
+        };
+        /** ClassStudentSubjectScore */
+        ClassStudentSubjectScore: {
+            /** Assessments Completed */
+            assessments_completed: number;
+            /**
+             * Offering Id
+             * Format: uuid
+             */
+            offering_id: string;
+            /** Percentage */
+            percentage?: number | null;
+            /** Published Assessments Count */
+            published_assessments_count: number;
+            /** Subject Name */
+            subject_name: string;
+        };
+        /** ClassSubjectPerformanceSummary */
+        ClassSubjectPerformanceSummary: {
+            /** Absent Count */
+            absent_count: number;
+            /** Average Percentage */
+            average_percentage?: number | null;
+            /**
+             * Offering Id
+             * Format: uuid
+             */
+            offering_id: string;
+            /** Offering Name */
+            offering_name: string;
+            /** Present Count */
+            present_count: number;
+            /** Published Assessments Count */
+            published_assessments_count: number;
+            /** Subject Name */
+            subject_name: string;
         };
         /** ClassroomAnnouncementCreate */
         ClassroomAnnouncementCreate: {
@@ -4031,6 +4231,42 @@ export interface components {
              * Format: uuid
              */
             tenant_id: string;
+        };
+        /** InstitutionOfferingPerformanceRow */
+        InstitutionOfferingPerformanceRow: {
+            /** Average Percentage */
+            average_percentage?: number | null;
+            /** Enrolled Count */
+            enrolled_count: number;
+            /**
+             * Offering Id
+             * Format: uuid
+             */
+            offering_id: string;
+            /** Offering Name */
+            offering_name: string;
+            /** Published Assessments Count */
+            published_assessments_count: number;
+            /** Section Name */
+            section_name: string;
+            /** Subject Name */
+            subject_name: string;
+        };
+        /** InstitutionPerformanceDashboardResponse */
+        InstitutionPerformanceDashboardResponse: {
+            /** Institution Average Percentage */
+            institution_average_percentage?: number | null;
+            /**
+             * Offerings
+             * @default []
+             */
+            offerings: components["schemas"]["InstitutionOfferingPerformanceRow"][];
+            /** Offerings With Results */
+            offerings_with_results: number;
+            /** Total Offerings */
+            total_offerings: number;
+            /** Total Published Assessments */
+            total_published_assessments: number;
         };
         /**
          * InstitutionRole
@@ -7543,6 +7779,74 @@ export interface components {
              */
             version_id: string;
         };
+        /** StudentPerformanceTrendPoint */
+        StudentPerformanceTrendPoint: {
+            /**
+             * Assessment Id
+             * Format: uuid
+             */
+            assessment_id: string;
+            /** Awarded Marks */
+            awarded_marks?: number | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "quiz" | "examination";
+            /** Max Marks */
+            max_marks: number;
+            /**
+             * Offering Id
+             * Format: uuid
+             */
+            offering_id: string;
+            /** Percentage */
+            percentage?: number | null;
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+            /** Result Version */
+            result_version: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "present" | "absent";
+            /** Subject Name */
+            subject_name: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * StudentPersonalPerformanceResponse
+         * @description Student-only performance summary; never exposes peer names or marks.
+         */
+        StudentPersonalPerformanceResponse: {
+            /** Absent Count */
+            absent_count: number;
+            /** Assessments Completed */
+            assessments_completed: number;
+            /** Overall Percentage */
+            overall_percentage?: number | null;
+            /** Published Assessments Count */
+            published_assessments_count: number;
+            /**
+             * Subjects
+             * @default []
+             */
+            subjects: components["schemas"]["StudentSubjectPerformanceSummary"][];
+            /** Total Awarded Marks */
+            total_awarded_marks: number;
+            /** Total Max Marks */
+            total_max_marks: number;
+            /**
+             * Trends
+             * @default []
+             */
+            trends: components["schemas"]["StudentPerformanceTrendPoint"][];
+        };
         /** StudentProfileSummary */
         StudentProfileSummary: {
             /** Academic Year Id */
@@ -7752,6 +8056,72 @@ export interface components {
             /** Question Id */
             question_id: string;
         };
+        /** StudentSubjectPerformanceSummary */
+        StudentSubjectPerformanceSummary: {
+            /** Absent Count */
+            absent_count: number;
+            /** Assessments Completed */
+            assessments_completed: number;
+            /** Cohort Size */
+            cohort_size: number;
+            /**
+             * Offering Id
+             * Format: uuid
+             */
+            offering_id: string;
+            /** Offering Name */
+            offering_name: string;
+            /** Percentage */
+            percentage?: number | null;
+            /** Published Assessments Count */
+            published_assessments_count: number;
+            /** Rank */
+            rank?: number | null;
+            /** Section Name */
+            section_name: string;
+            /** Subject Name */
+            subject_name: string;
+            /**
+             * Tied
+             * @default false
+             */
+            tied: boolean;
+            /** Total Awarded Marks */
+            total_awarded_marks: number;
+            /** Total Max Marks */
+            total_max_marks: number;
+        };
+        /** StudentSubjectRankingRow */
+        StudentSubjectRankingRow: {
+            /** Absent Count */
+            absent_count: number;
+            /** Assessments Completed */
+            assessments_completed: number;
+            /** Percentage */
+            percentage?: number | null;
+            /** Published Assessments Count */
+            published_assessments_count: number;
+            /** Rank */
+            rank?: number | null;
+            /** Roll Number */
+            roll_number?: string | null;
+            /** Student Name */
+            student_name: string;
+            /**
+             * Student User Id
+             * Format: uuid
+             */
+            student_user_id: string;
+            /**
+             * Tied
+             * @default false
+             */
+            tied: boolean;
+            /** Total Awarded Marks */
+            total_awarded_marks: number;
+            /** Total Max Marks */
+            total_max_marks: number;
+        };
         /** StudentSummary */
         StudentSummary: {
             /** Display Name */
@@ -7824,6 +8194,36 @@ export interface components {
             section_id?: string | null;
             /** Subject Id */
             subject_id?: string | null;
+        };
+        /** SubjectPerformanceDashboardResponse */
+        SubjectPerformanceDashboardResponse: {
+            /**
+             * Assessments
+             * @default []
+             */
+            assessments: components["schemas"]["AssessmentPerformanceStats"][];
+            /** Average Percentage */
+            average_percentage?: number | null;
+            /** Enrolled Count */
+            enrolled_count: number;
+            /**
+             * Offering Id
+             * Format: uuid
+             */
+            offering_id: string;
+            /** Offering Name */
+            offering_name: string;
+            /** Published Assessments Count */
+            published_assessments_count: number;
+            /**
+             * Rankings
+             * @default []
+             */
+            rankings: components["schemas"]["StudentSubjectRankingRow"][];
+            /** Section Name */
+            section_name: string;
+            /** Subject Name */
+            subject_name: string;
         };
         /** SubjectSummary */
         SubjectSummary: {
@@ -13091,6 +13491,91 @@ export interface operations {
             };
         };
     };
+    get_institution_performance_api_v1_tenants__tenant_id__institution_performance_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstitutionPerformanceDashboardResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     readWorkflowJob: {
         parameters: {
             query?: never;
@@ -15903,6 +16388,91 @@ export interface operations {
             };
         };
     };
+    get_my_performance_api_v1_tenants__tenant_id__my_performance_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudentPersonalPerformanceResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     readMyResponsibilities: {
         parameters: {
             query?: never;
@@ -17164,6 +17734,92 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SubjectOfferingSummary"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_offering_performance_api_v1_tenants__tenant_id__offerings__offering_id__performance_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                offering_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubjectPerformanceDashboardResponse"];
                 };
             };
             /** @description Unauthorized */
@@ -19129,6 +19785,92 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SectionSummary"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_section_performance_api_v1_tenants__tenant_id__sections__section_id__performance_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                tenant_id: string;
+                section_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClassPerformanceDashboardResponse"];
                 };
             };
             /** @description Unauthorized */

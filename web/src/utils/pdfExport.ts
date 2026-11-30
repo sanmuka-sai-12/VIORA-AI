@@ -255,3 +255,4 @@ export function exportAcademicPdf(options: PdfExportOptions): boolean {
   }, 250);
   return true;
 }
+

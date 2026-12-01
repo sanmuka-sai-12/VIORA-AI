@@ -9,11 +9,9 @@ from sqlalchemy.orm import Session
 
 from ..contracts import Actor, Page, TenantContext
 from ..security import AccessError
-from .auth import Passwords
 from .models import (
     AccountInvitation,
     MembershipRecord,
-    PasswordCredential,
     RoleGrant,
     User,
     VerifiedIdentityAttribute,
@@ -274,6 +272,12 @@ class SqlMembershipRepository:
     def add_member(
         self, tenant_id: UUID, user_id: UUID, status: MembershipStatus
     ) -> MemberSummary:
+        if status == MembershipStatus.active:
+            raise AccessError(
+                409,
+                "membership_consent_required",
+                "Use onboarding and authenticated acceptance to add a member",
+            )
         verified = self.session.scalar(
             select(User.user_id)
             .join(
@@ -302,7 +306,12 @@ class SqlMembershipRepository:
                 409, "duplicate_record", "User already has a membership record"
             )
         self.session.add(
-            MembershipRecord(tenant_id=tenant_id, user_id=user_id, status=status)
+            MembershipRecord(
+                tenant_id=tenant_id,
+                user_id=user_id,
+                status=status,
+                consent_required=True,
+            )
         )
         self.session.flush()
         summary = self._member_summary(tenant_id, user_id)
@@ -333,7 +342,15 @@ class SqlMembershipRepository:
         )
         if record is None:
             return None
+        if record.status == MembershipStatus.invited:
+            record.consent_required = True
         if status == MembershipStatus.active:
+            if record.consent_required or record.status == MembershipStatus.invited:
+                raise AccessError(
+                    409,
+                    "membership_consent_required",
+                    "The invited user must accept membership",
+                )
             active_user = self.session.scalar(
                 select(User.user_id).where(
                     User.user_id == user_id, User.status == AccountStatus.active
@@ -443,9 +460,13 @@ class SqlMembershipRepository:
         normalized_email = email.strip().lower()
         cleaned_name = display_name.strip()
         if not normalized_email or "@" not in normalized_email:
-            raise AccessError(422, "invalid_request", "A valid email address is required")
+            raise AccessError(
+                422, "invalid_request", "A valid email address is required"
+            )
         if not cleaned_name:
-            raise AccessError(422, "invalid_request", "A non-empty display name is required")
+            raise AccessError(
+                422, "invalid_request", "A non-empty display name is required"
+            )
 
         now = datetime.now(UTC)
         existing_uid = self.session.scalar(
@@ -482,46 +503,28 @@ class SqlMembershipRepository:
                 raise AccessError(
                     409, "duplicate_record", "User already has a membership record"
                 )
-            membership_status = (
-                MembershipStatus.active
-                if user.status == AccountStatus.active
-                else MembershipStatus.invited
-            )
             uid = existing_uid
         else:
             account_created = True
             uid = uuid4()
-            if initial_password is not None:
-                try:
-                    encoded_password = Passwords().hash(initial_password)
-                except ValueError as exc:
-                    raise AccessError(422, "invalid_request", str(exc)) from None
-                user_status = AccountStatus.active
-                membership_status = MembershipStatus.active
-            else:
-                encoded_password = None
-                user_status = AccountStatus.active
-                membership_status = MembershipStatus.invited
-
             self.session.add(
-                User(user_id=uid, display_name=cleaned_name, status=user_status)
+                User(
+                    user_id=uid, display_name=cleaned_name, status=AccountStatus.pending
+                )
             )
             self.session.flush()
-            self.session.add(
-                VerifiedIdentityAttribute(
-                    user_id=uid,
-                    kind=IdentityAttributeKind.email.value,
-                    normalized_value=normalized_email,
-                    verified_at=now,
-                )
-            )
-            if encoded_password is not None:
-                self.session.add(
-                    PasswordCredential(user_id=uid, password_hash=encoded_password)
-                )
+
+        # Institutional onboarding cannot set global credentials or attest email ownership.
+        # Keep the legacy request field compatible, but never use initial_password.
+        membership_status = MembershipStatus.invited
 
         self.session.add(
-            MembershipRecord(tenant_id=tenant_id, user_id=uid, status=membership_status)
+            MembershipRecord(
+                tenant_id=tenant_id,
+                user_id=uid,
+                status=membership_status,
+                consent_required=True,
+            )
         )
         if role is not None:
             self.session.add(RoleGrant(tenant_id=tenant_id, user_id=uid, role=role))
@@ -533,6 +536,8 @@ class SqlMembershipRepository:
             self.session.add(
                 AccountInvitation(
                     invitation_id=uuid4(),
+                    purpose="activation" if account_created else "membership",
+                    invited_email=normalized_email,
                     invited_tenant_id=tenant_id,
                     user_id=uid,
                     token_hash=token_hash,

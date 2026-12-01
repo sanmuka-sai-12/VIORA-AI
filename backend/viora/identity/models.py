@@ -2,6 +2,7 @@ from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     Enum,
@@ -83,6 +84,7 @@ class PasswordCredential(Base):
 class MembershipRecord(Base):
     __tablename__ = "memberships"
     __table_args__ = (Index("ix_memberships_user_status", "user_id", "status"),)
+    consent_required: Mapped[bool | None] = mapped_column(Boolean, default=None)
 
     tenant_id: Mapped[UUID] = mapped_column(
         ForeignKey("institutions.tenant_id", ondelete="RESTRICT"), primary_key=True
@@ -181,7 +183,17 @@ class AccountInvitation(Base):
     """One-time institution-issued invitation token for activating a pending account."""
 
     __tablename__ = "account_invitations"
-    __table_args__ = (Index("ix_account_invitations_user_id", "user_id"),)
+    __table_args__ = (
+        Index("ix_account_invitations_user_id", "user_id"),
+        CheckConstraint(
+            "purpose IS NULL OR purpose IN ('activation', 'membership')",
+            name="ck_account_invitation_purpose",
+        ),
+        CheckConstraint(
+            "invited_email IS NULL OR (invited_email = lower(btrim(invited_email)) AND invited_email <> '')",
+            name="ck_account_invitation_email",
+        ),
+    )
 
     invitation_id: Mapped[UUID] = mapped_column(primary_key=True)
     invited_tenant_id: Mapped[UUID | None] = mapped_column(
@@ -194,3 +206,5 @@ class AccountInvitation(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    purpose: Mapped[str | None] = mapped_column(Text, default=None)
+    invited_email: Mapped[str | None] = mapped_column(Text, default=None)

@@ -45,8 +45,12 @@ class PasswordChangeRequest(Contract):
 
 
 class AcceptInviteRequest(Contract):
-    token: str = Field(min_length=1, max_length=512)
+    token: SecretStr = Field(min_length=1, max_length=512)
     new_password: SecretStr = Field(min_length=12, max_length=1024)
+
+
+class AcceptMembershipInviteRequest(Contract):
+    token: SecretStr = Field(min_length=1, max_length=512)
 
 
 class TokenResponse(Contract):
@@ -523,7 +527,7 @@ def build_auth_router(
             return limited
         try:
             await run_in_threadpool(
-                service.accept_invite, body.token, body.new_password
+                service.accept_invite, body.token.get_secret_value(), body.new_password
             )
         except AuthFailure:
             raise AccessError(
@@ -536,6 +540,68 @@ def build_auth_router(
                 "Password must contain 12 to 1024 characters",
             ) from None
 
+        return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+    @router.post(
+        "/accept-membership-invite",
+        operation_id="acceptMembershipInvite",
+        status_code=204,
+        openapi_extra={
+            "requestBody": {
+                "required": True,
+                "content": {
+                    "application/json": {
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "required": ["token"],
+                            "properties": {
+                                "token": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 512,
+                                }
+                            },
+                        }
+                    }
+                },
+            }
+        },
+    )
+    async def accept_membership_invite(
+        request: Request,
+        bearer: Annotated[
+            HTTPAuthorizationCredentials | None, Security(HTTPBearer(auto_error=False))
+        ],
+    ) -> Response:
+        _verify_origin(request, config)
+        _verify_csrf(request)
+        payload = await _read_bounded_json(request, required=True)
+        try:
+            body = AcceptMembershipInviteRequest.model_validate(payload)
+        except ValidationError:
+            raise AccessError(
+                422, "invalid_request", "Request validation failed"
+            ) from None
+        service = _require_service(auth_service)
+        assert config.auth is not None
+        limited = await _enforce_rate_limit(
+            request,
+            limiter,
+            "accept_invite",
+            config.auth.login_rate_limit,
+            config.auth.login_rate_window_seconds,
+        )
+        if limited is not None:
+            return limited
+        try:
+            await run_in_threadpool(
+                service.accept_membership_invite,
+                _require_bearer(bearer),
+                body.token.get_secret_value(),
+            )
+        except AuthFailure:
+            return _auth_failure(request, config, clear_cookie=False)
         return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
     return router

@@ -78,14 +78,12 @@ def grant_application_privileges(
     grants = {
         "SELECT, INSERT": (
             "users",
-            "verified_identity_attributes",
             *APPEND_ONLY_TENANT_TABLES,
             "security_events",
         ),
         "SELECT, INSERT, UPDATE": ("password_credentials",),
         "SELECT, INSERT, UPDATE, DELETE": (
             *TENANT_TABLES,
-            "account_invitations",
             "auth_sessions",
             "refresh_tokens",
             "auth_rate_limits",
@@ -98,3 +96,26 @@ def grant_application_privileges(
                     f"GRANT {permissions} ON TABLE {namespace}.{quote(table)} TO {grantee}"
                 )
             )
+    connection.execute(
+        text(f"REVOKE ALL ON TABLE {namespace}.account_invitations FROM {grantee}")
+    )
+    connection.execute(
+        text(
+            f"GRANT SELECT, INSERT ON TABLE {namespace}.account_invitations TO {grantee}"
+        )
+    )
+    connection.execute(
+        text(
+            f"GRANT UPDATE (accepted_at) ON TABLE {namespace}.account_invitations TO {grantee}"
+        )
+    )
+    connection.execute(
+        text(
+            f"REVOKE INSERT, UPDATE, DELETE ON TABLE {namespace}.verified_identity_attributes FROM {grantee}"
+        )
+    )
+    connection.execute(
+        text(
+            f"GRANT SELECT ON TABLE {namespace}.verified_identity_attributes TO {grantee}"
+        )
+    )

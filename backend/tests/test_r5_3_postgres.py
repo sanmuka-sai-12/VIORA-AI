@@ -18,9 +18,12 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 from viora.config import AuthSettings, Settings
 from viora.database_roles import grant_application_privileges
 from viora.db import Database
+from viora.identity.auth import AuthFailure
 from viora.identity.public import AuthService, IdentityAttributeKind, provision_account
 from viora.institution.bootstrap import bootstrap_institution
 from viora.main import create_app
+
+from backend.tests.h2_support import activate_onboarded_fixture
 
 pytestmark = pytest.mark.postgres
 ROOT = Path(__file__).resolve().parents[2]
@@ -118,7 +121,11 @@ def _settings(env: R53Env) -> Settings:
 
 
 def _login_headers(auth: AuthService, email: str) -> dict[str, str]:
-    pair = auth.login(IdentityAttributeKind.email, email, PASSWORD)
+    try:
+        pair = auth.login(IdentityAttributeKind.email, email, PASSWORD)
+    except AuthFailure:
+        activate_onboarded_fixture(auth, email, PASSWORD)
+        pair = auth.login(IdentityAttributeKind.email, email, PASSWORD)
     return {"Authorization": f"Bearer {pair.access_token.get_secret_value()}"}
 
 
@@ -138,9 +145,7 @@ def test_r53_evaluation_mcq_scoring_incomplete_guard_and_versioned_results(
         env_r53.admin_db.sessions, name="R53 Institute", owner_user_id=owner.user_id
     ).tenant_id
 
-    with TestClient(
-        create_app(settings=cfg, database=env_r53.app_db)
-    ) as client:
+    with TestClient(create_app(settings=cfg, database=env_r53.app_db)) as client:
         hdr = _login_headers(auth, "owner@r53.edu")
         dept_id = client.post(
             f"/api/v1/tenants/{tenant}/departments",
@@ -207,6 +212,13 @@ def test_r53_evaluation_mcq_scoring_incomplete_guard_and_versioned_results(
                 "initial_password": PASSWORD.get_secret_value(),
             },
         ).json()["member"]["user_id"]
+
+        for fixture_email in (
+            "teacher@r53.edu",
+            "s1@r53.edu",
+            "s2@r53.edu",
+        ):
+            activate_onboarded_fixture(auth, fixture_email, PASSWORD)
 
         assert (
             client.post(
@@ -357,7 +369,9 @@ def test_r53_evaluation_mcq_scoring_incomplete_guard_and_versioned_results(
             f"/api/v1/tenants/{tenant}/assessment-attempts/{att1_id}/evaluation",
             headers=t_hdr,
             json={
-                "question_marks": {"q2": {"awarded_marks": 6.0, "feedback": "Too high"}},
+                "question_marks": {
+                    "q2": {"awarded_marks": 6.0, "feedback": "Too high"}
+                },
             },
         )
         assert bad_grade.status_code == 422
@@ -399,7 +413,11 @@ def test_r53_evaluation_mcq_scoring_incomplete_guard_and_versioned_results(
             client.put(
                 f"/api/v1/tenants/{tenant}/assessment-attempts/{att2_id}/evaluation",
                 headers=t_hdr,
-                json={"question_marks": {"q2": {"awarded_marks": 0, "feedback": "Not answered."}}},
+                json={
+                    "question_marks": {
+                        "q2": {"awarded_marks": 0, "feedback": "Not answered."}
+                    }
+                },
             ).status_code
             == 200
         )
@@ -460,4 +478,3 @@ def test_r53_evaluation_mcq_scoring_incomplete_guard_and_versioned_results(
         ).json()
         assert s1_v2["result_version"] == 2
         assert s1_v2["awarded_total_marks"] == 6.5
-

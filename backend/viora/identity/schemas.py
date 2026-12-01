@@ -85,7 +85,13 @@ class MemberOnboardCreate(Contract):
     email: str = Field(min_length=3, max_length=320)
     display_name: str = Field(min_length=1, max_length=200)
     role: InstitutionRole | None = None
-    initial_password: SecretStr | None = Field(default=None, min_length=12, max_length=1024)
+    initial_password: SecretStr | None = Field(
+        default=None,
+        min_length=12,
+        max_length=1024,
+        deprecated=True,
+        description="Deprecated and ignored; activation credentials are user-selected.",
+    )
 
 
 class MemberOnboardResponse(Contract):

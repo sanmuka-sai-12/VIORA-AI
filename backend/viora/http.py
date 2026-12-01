@@ -16,6 +16,10 @@ from .security import AccessError
 logger = logging.getLogger("uvicorn.error")
 
 
+def _sensitive_path(path: str) -> bool:
+    return path.startswith("/api/v1/auth") or path.endswith("/memberships/onboard")
+
+
 def failure(request: Request, status: int, code: str, message: str) -> JSONResponse:
     body = ErrorResponse(
         code=code, message=message, request_id=request.state.request_id
@@ -23,7 +27,7 @@ def failure(request: Request, status: int, code: str, message: str) -> JSONRespo
     headers: dict[str, str] = {}
     if status == 401:
         headers["WWW-Authenticate"] = "Bearer"
-    if request.url.path.startswith("/api/v1/auth"):
+    if _sensitive_path(request.url.path):
         headers["Cache-Control"] = "no-store"
     return JSONResponse(
         body.model_dump(mode="json"), status_code=status, headers=headers
@@ -127,15 +131,19 @@ class Correlation:
                 status = message["status"]
                 headers = MutableHeaders(scope=message)
                 headers["X-Request-ID"] = str(rid)
-                if scope["path"].startswith("/api/v1/auth"):
+                if _sensitive_path(scope["path"]):
                     headers["Cache-Control"] = "no-store"
+                    headers["Referrer-Policy"] = "no-referrer"
             await send(message)
 
         try:
             await self.app(scope, receive, response)
         except Exception:
-            logger.exception(
-                json.dumps({"event": "request_failed", "request_id": str(rid)})
+            # Auth/onboarding exceptions may contain SQL parameters or token-bearing
+            # validation data. Keep correlation without logging exception material.
+            logger.error(
+                json.dumps({"event": "request_failed", "request_id": str(rid)}),
+                exc_info=not _sensitive_path(scope["path"]),
             )
             if started:
                 raise

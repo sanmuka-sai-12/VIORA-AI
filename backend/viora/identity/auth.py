@@ -261,9 +261,7 @@ class AuthService:
             digest = refresh_hash(refresh_token)
             locator = db.execute(
                 select(RefreshToken.session_id, AuthSession.user_id)
-                .join(
-                    AuthSession, AuthSession.session_id == RefreshToken.session_id
-                )
+                .join(AuthSession, AuthSession.session_id == RefreshToken.session_id)
                 .where(RefreshToken.token_hash == digest)
             ).one_or_none()
             if locator is not None:
@@ -357,54 +355,108 @@ class AuthService:
             credential.password_hash = self.passwords.hash(new_password)
             self._revoke_all(db, user.user_id)
 
-    def accept_invite(self, token: str, new_password: SecretStr) -> UUID:
-        cleaned_token = token.strip()
-        if not cleaned_token:
+    def _locked_invitation(
+        self,
+        db: Session,
+        token: str,
+        expected_user_id: UUID | None = None,
+    ) -> tuple[User, AccountInvitation]:
+        """Exact-token RLS lookup, then user-first locking and fresh expiry check."""
+        cleaned = token.strip()
+        if REFRESH_TOKEN_PATTERN.fullmatch(cleaned) is None:
             raise AuthFailure()
-        encoded_password = self.passwords.hash(new_password)
-        digest = hashlib.sha256(cleaned_token.encode("utf-8")).hexdigest()
-        now = datetime.now(UTC)
-        with self.sessions.begin() as db:
-            invite = db.scalar(
-                select(AccountInvitation)
-                .where(
-                    AccountInvitation.token_hash == digest,
-                    AccountInvitation.accepted_at.is_(None),
-                    AccountInvitation.expires_at > now,
-                )
-                .with_for_update()
+        digest = hashlib.sha256(cleaned.encode("utf-8")).hexdigest()
+        db.execute(
+            text("SELECT set_config('viora.invitation_hash', :digest, true)"),
+            {"digest": digest},
+        )
+        actor_id = db.scalar(
+            select(AccountInvitation.user_id).where(
+                AccountInvitation.token_hash == digest
             )
-            if invite is None:
+        )
+        if actor_id is None or (
+            expected_user_id is not None and actor_id != expected_user_id
+        ):
+            raise AuthFailure()
+        user = self._lock_user(db, actor_id)
+        invite = db.scalar(
+            select(AccountInvitation)
+            .where(AccountInvitation.token_hash == digest)
+            .with_for_update()
+        )
+        if (
+            user is None
+            or user.status != AccountStatus.active
+            or invite is None
+            or invite.accepted_at is not None
+            or invite.expires_at <= datetime.now(UTC)
+            or invite.invited_tenant_id is None
+        ):
+            raise AuthFailure()
+        return user, invite
+
+    def _accept_membership(
+        self, db: Session, user: User, invite: AccountInvitation
+    ) -> None:
+        """Activate only this invitation's still-pending institution membership."""
+        db.execute(
+            text("SELECT set_config('viora.tenant_id', :tenant, true)"),
+            {"tenant": str(invite.invited_tenant_id)},
+        )
+        membership = db.scalar(
+            select(MembershipRecord)
+            .where(
+                MembershipRecord.tenant_id == invite.invited_tenant_id,
+                MembershipRecord.user_id == user.user_id,
+            )
+            .with_for_update()
+        )
+        if membership is None or membership.status != MembershipStatus.invited:
+            raise AuthFailure()
+        membership.status = MembershipStatus.active
+        membership.consent_required = False
+        invite.accepted_at = datetime.now(UTC)
+
+    def accept_invite(self, token: str, new_password: SecretStr) -> UUID:
+        """Install a first credential only after independent email verification.
+
+        Possession of an institution-issued token never authorizes changing an
+        existing credential. Legacy tokens without a purpose require sign-in.
+        """
+        encoded_password = self.passwords.hash(new_password)
+        with self.sessions.begin() as db:
+            user, invite = self._locked_invitation(db, token)
+            if (
+                invite.purpose != "activation"
+                or db.get(PasswordCredential, user.user_id) is not None
+            ):
                 raise AuthFailure()
-            user = self._lock_user(db, invite.user_id)
-            if user is None or user.status == AccountStatus.disabled:
+            verified = db.get(
+                VerifiedIdentityAttribute,
+                (user.user_id, IdentityAttributeKind.email.value),
+            )
+            if (
+                verified is None
+                or not invite.invited_email
+                or verified.normalized_value != invite.invited_email
+            ):
                 raise AuthFailure()
-            credential = db.get(PasswordCredential, user.user_id)
-            if credential is None:
-                db.add(
-                    PasswordCredential(
-                        user_id=user.user_id, password_hash=encoded_password
-                    )
-                )
-            else:
-                credential.password_hash = encoded_password
-            invite.accepted_at = now
-            if invite.invited_tenant_id is not None:
-                db.execute(
-                    text("SELECT set_config('viora.tenant_id', :tenant, true)"),
-                    {"tenant": str(invite.invited_tenant_id)},
-                )
-                membership = db.scalar(
-                    select(MembershipRecord)
-                    .where(
-                        MembershipRecord.tenant_id == invite.invited_tenant_id,
-                        MembershipRecord.user_id == user.user_id,
-                    )
-                    .with_for_update()
-                )
-                if (
-                    membership is not None
-                    and membership.status == MembershipStatus.invited
-                ):
-                    membership.status = MembershipStatus.active
+            self._accept_membership(db, user, invite)
+            db.add(
+                PasswordCredential(user_id=user.user_id, password_hash=encoded_password)
+            )
+            self._revoke_all(db, user.user_id)
+            return user.user_id
+
+    def accept_membership_invite(self, bearer: str, token: str) -> UUID:
+        """Authenticated consent for the invited account; credentials are untouched."""
+        with self.sessions.begin() as db:
+            user = self._authenticated(db, bearer)
+            _, invite = self._locked_invitation(
+                db, token, expected_user_id=user.user_id
+            )
+            if invite.purpose not in (None, "membership"):
+                raise AuthFailure()
+            self._accept_membership(db, user, invite)
             return user.user_id

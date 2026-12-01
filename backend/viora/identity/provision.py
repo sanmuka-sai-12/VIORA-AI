@@ -2,18 +2,26 @@
 
 import argparse
 import getpass
+import hashlib
 import os
+import secrets
 import sys
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from pydantic import SecretStr
+from sqlalchemy import or_, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from ..config import Settings
 from ..db import Database
 from .auth import Passwords
-from .models import PasswordCredential, User, VerifiedIdentityAttribute
+from .models import (
+    AccountInvitation,
+    PasswordCredential,
+    User,
+    VerifiedIdentityAttribute,
+)
 from .schemas import AccountStatus, IdentityAttributeKind, UserSummary
 
 
@@ -49,6 +57,89 @@ def provision_account(
         )
         db.add(PasswordCredential(user_id=uid, password_hash=encoded_password))
     return UserSummary(user_id=uid, display_name=cleaned_name, status=status)
+
+
+def verify_invited_email(
+    sessions: sessionmaker[Session],
+    *,
+    tenant_id: UUID,
+    user_id: UUID,
+    email: str,
+) -> SecretStr:
+    """Trusted operator boundary AFTER independent mailbox ownership verification.
+
+    Never expose via institution-admin HTTP APIs or call on possession of an
+    invitation token alone. Requires owner credentials: the runtime role cannot
+    insert verified identities or update account status. No password is issued.
+    """
+    normalized = email.strip().lower()
+    activation_token = secrets.token_urlsafe(32)
+    with sessions.begin() as db:
+        db.execute(
+            text("SELECT set_config('viora.tenant_id', :tenant, true)"),
+            {"tenant": str(tenant_id)},
+        )
+        user = db.scalar(select(User).where(User.user_id == user_id).with_for_update())
+        if user is None or db.get(PasswordCredential, user_id) is not None:
+            raise ValueError("Only an unactivated invited account can be verified")
+        current_digest = db.scalar(
+            select(AccountInvitation.token_hash).where(
+                AccountInvitation.user_id == user_id,
+                AccountInvitation.invited_tenant_id == tenant_id,
+                AccountInvitation.accepted_at.is_(None),
+            )
+        )
+        if current_digest is None:
+            raise ValueError("No live activation invitation matches this email claim")
+        db.execute(
+            text("SELECT set_config('viora.invitation_hash', :digest, true)"),
+            {"digest": current_digest},
+        )
+        invite = db.scalar(
+            select(AccountInvitation)
+            .where(
+                AccountInvitation.user_id == user_id,
+                AccountInvitation.invited_tenant_id == tenant_id,
+                or_(
+                    AccountInvitation.purpose == "activation",
+                    AccountInvitation.purpose.is_(None),
+                ),
+                AccountInvitation.accepted_at.is_(None),
+                AccountInvitation.expires_at > datetime.now(UTC),
+            )
+            .with_for_update()
+        )
+        if invite is None or (
+            invite.invited_email is not None and invite.invited_email != normalized
+        ):
+            raise ValueError("No live activation invitation matches this email claim")
+        existing_email = db.scalar(
+            select(VerifiedIdentityAttribute)
+            .where(
+                VerifiedIdentityAttribute.user_id == user_id,
+                VerifiedIdentityAttribute.kind == IdentityAttributeKind.email.value,
+            )
+            .with_for_update()
+        )
+        now = datetime.now(UTC)
+        if existing_email is not None:
+            if existing_email.normalized_value != normalized:
+                raise ValueError("Verified mailbox does not match the invited account")
+            existing_email.verified_at = now
+        else:
+            db.add(
+                VerifiedIdentityAttribute(
+                    user_id=user_id,
+                    kind=IdentityAttributeKind.email.value,
+                    normalized_value=normalized,
+                    verified_at=now,
+                )
+            )
+        invite.purpose = "activation"
+        invite.invited_email = normalized
+        invite.token_hash = hashlib.sha256(activation_token.encode("utf-8")).hexdigest()
+        user.status = AccountStatus.active
+    return SecretStr(activation_token)
 
 
 def main(argv: list[str] | None = None) -> int:

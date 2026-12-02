@@ -5,7 +5,7 @@ import secrets
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from alembic import command
@@ -19,6 +19,7 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 from viora.config import AuthSettings, Settings
 from viora.database_roles import grant_application_privileges
 from viora.db import Database
+from viora.identity.provision import verify_invited_email
 from viora.identity.public import AuthService, IdentityAttributeKind, provision_account
 from viora.institution.bootstrap import bootstrap_institution
 from viora.main import create_app
@@ -92,7 +93,9 @@ def _settings(env: R41Env) -> Settings:
     )
 
 
-def _login_headers(auth: AuthService, email: str, password: SecretStr = PASSWORD) -> dict[str, str]:
+def _login_headers(
+    auth: AuthService, email: str, password: SecretStr = PASSWORD
+) -> dict[str, str]:
     pair = auth.login(IdentityAttributeKind.email, email, password)
     return {"Authorization": f"Bearer {pair.access_token.get_secret_value()}"}
 
@@ -157,7 +160,7 @@ def test_r4_1_onboarding_invitations_profiles_and_isolation(env_r41: R41Env) -> 
         assert sec_res.status_code == 201, sec_res.text
         sec_id = sec_res.json()["id"]
 
-        # 1. Onboard Student 1 with initial password
+        # 1. Onboard Student 1; admin-supplied passwords no longer create credentials.
         stu1_res = client.post(
             f"/api/v1/tenants/{tenant_a}/memberships/onboard",
             headers=headers_a,
@@ -171,8 +174,25 @@ def test_r4_1_onboarding_invitations_profiles_and_isolation(env_r41: R41Env) -> 
         assert stu1_res.status_code == 201, stu1_res.text
         stu1_data = stu1_res.json()
         assert stu1_data["account_created"] is True
-        assert stu1_data["invite_token"] is None
+        assert stu1_data["invite_token"] is not None
         stu1_id = stu1_data["member"]["user_id"]
+        stu1_activation = verify_invited_email(
+            env_r41.admin_db.sessions,
+            tenant_id=tenant_a,
+            user_id=UUID(stu1_id),
+            email="student1@r41.edu",
+        ).get_secret_value()
+        assert (
+            client.post(
+                "/api/v1/auth/accept-invite",
+                headers={"Origin": ORIGIN, "X-Viora-CSRF": "1"},
+                json={
+                    "token": stu1_activation,
+                    "new_password": PASSWORD.get_secret_value(),
+                },
+            ).status_code
+            == 204
+        )
 
         # Update Student 1 profile
         prof1_res = client.patch(
@@ -210,6 +230,12 @@ def test_r4_1_onboarding_invitations_profiles_and_isolation(env_r41: R41Env) -> 
         invite_token = stu2_data["invite_token"]
         assert invite_token is not None
         stu2_id = stu2_data["member"]["user_id"]
+        invite_token = verify_invited_email(
+            env_r41.admin_db.sessions,
+            tenant_id=tenant_a,
+            user_id=UUID(stu2_id),
+            email="student2@r41.edu",
+        ).get_secret_value()
 
         # Accept invite via HTTP endpoint
         invited_pw = "new-invited-secret-123"
@@ -291,7 +317,25 @@ def test_r4_1_onboarding_invitations_profiles_and_isolation(env_r41: R41Env) -> 
             },
         )
         assert fac_res.status_code == 201, fac_res.text
-        fac_id = fac_res.json()["member"]["user_id"]
+        fac_data = fac_res.json()
+        fac_id = fac_data["member"]["user_id"]
+        faculty_activation = verify_invited_email(
+            env_r41.admin_db.sessions,
+            tenant_id=tenant_a,
+            user_id=UUID(fac_id),
+            email="faculty1@r41.edu",
+        ).get_secret_value()
+        assert (
+            client.post(
+                "/api/v1/auth/accept-invite",
+                headers={"Origin": ORIGIN, "X-Viora-CSRF": "1"},
+                json={
+                    "token": faculty_activation,
+                    "new_password": PASSWORD.get_secret_value(),
+                },
+            ).status_code
+            == 204
+        )
 
         fac_prof_res = client.patch(
             f"/api/v1/tenants/{tenant_a}/faculty/{fac_id}/profile",

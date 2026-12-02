@@ -53,6 +53,9 @@ export interface AuthController {
     currentPassword: string,
     newPassword: string,
   ): Promise<{ ok: boolean; error?: NormalizedApiError }>;
+  acceptMembershipInvite(
+    invitationToken: string,
+  ): Promise<{ ok: boolean; error?: NormalizedApiError }>;
   handleRemoteSessionEnded(
     reason: "logout" | "expired" | "ambiguous",
     message?: string,
@@ -469,6 +472,40 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
     return operation();
   }
 
+  async function acceptMembershipInvite(
+    invitationToken: string,
+  ): Promise<{ ok: boolean; error?: NormalizedApiError }> {
+    const result = await runWithFreshToken(async () => {
+      const bearer = deps.getToken();
+      if (!bearer) {
+        return { response: new Response(null, { status: 401 }) };
+      }
+      const response = await fetch("/api/v1/auth/accept-membership-invite", {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          Authorization: `Bearer ${bearer}`,
+          "Content-Type": "application/json",
+          "X-Viora-CSRF": "1",
+        },
+        body: JSON.stringify({ token: invitationToken }),
+      });
+      return { response };
+    });
+    if (result.response.status === 204) {
+      return { ok: true };
+    }
+    const payload: unknown = await result.response.json().catch(() => undefined);
+    return {
+      ok: false,
+      error: deps.normalizeError(
+        payload,
+        result.response.status,
+        "Unable to accept this invitation",
+      ),
+    };
+  }
+
   return {
     getSnapshot() {
       return snapshot;
@@ -485,6 +522,7 @@ export function createAuthController(deps: AuthControllerDeps): AuthController {
     logout,
     logoutAll,
     changePassword,
+    acceptMembershipInvite,
     handleRemoteSessionEnded,
     handleUnauthorizedResponse,
     runWithFreshToken,

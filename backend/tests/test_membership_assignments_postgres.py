@@ -136,6 +136,30 @@ def _token(env: Step46Env, settings: Settings, email: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {pair.access_token.get_secret_value()}"}
 
 
+def _admit_member(
+    client: TestClient,
+    env: Step46Env,
+    tenant_id: UUID,
+    owner_headers: dict[str, str],
+    user_id: UUID,
+) -> None:
+    resp = client.post(
+        f"/api/v1/tenants/{tenant_id}/memberships",
+        headers=owner_headers,
+        json={"user_id": str(user_id), "status": "invited"},
+    )
+    assert resp.status_code == 201
+    assert resp.json()["status"] == "invited"
+    with env.admin.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE memberships SET status='active', consent_required=false "
+                "WHERE tenant_id=:t AND user_id=:u"
+            ),
+            {"t": tenant_id, "u": user_id},
+        )
+
+
 def test_membership_roles_escalation_and_concurrent_last_owner(
     env46: Step46Env,
 ) -> None:
@@ -162,27 +186,21 @@ def test_membership_roles_escalation_and_concurrent_last_owner(
             client.post(
                 f"/api/v1/tenants/{tid}/memberships",
                 headers=o1_hdr,
-                json={"user_id": str(unverified_id)},
+                json={"user_id": str(unverified_id), "status": "invited"},
             ).status_code
             == 409
         )
 
         # Associate admin, teacher, and co-owner to school A
         for uid in (admin_id, teacher_id, owner_2):
-            r = client.post(
-                f"/api/v1/tenants/{tid}/memberships",
-                headers=o1_hdr,
-                json={"user_id": str(uid)},
-            )
-            assert r.status_code == 201
-            assert r.json()["status"] == "active"
+            _admit_member(client, env46, tid, o1_hdr, uid)
 
         # Duplicate membership rejected
         assert (
             client.post(
                 f"/api/v1/tenants/{tid}/memberships",
                 headers=o1_hdr,
-                json={"user_id": str(admin_id)},
+                json={"user_id": str(admin_id), "status": "invited"},
             ).status_code
             == 409
         )
@@ -471,14 +489,7 @@ def test_assignments_and_revocation_lifecycle(env46: Step46Env) -> None:
             (teacher_id, "subject_teacher"),
             (student_id, "student"),
         ]:
-            assert (
-                client.post(
-                    f"/api/v1/tenants/{tid}/memberships",
-                    headers=o_hdr,
-                    json={"user_id": str(uid)},
-                ).status_code
-                == 201
-            )
+            _admit_member(client, env46, tid, o_hdr, uid)
             assert (
                 client.post(
                     f"/api/v1/tenants/{tid}/memberships/{uid}/roles",
@@ -742,14 +753,7 @@ def test_guardian_verification_consent_activation_revocation_and_disclosure(
             (other_guardian_id, "guardian"),
             (student_id, "student"),
         ]:
-            assert (
-                client.post(
-                    f"/api/v1/tenants/{tid}/memberships",
-                    headers=o_hdr,
-                    json={"user_id": str(uid)},
-                ).status_code
-                == 201
-            )
+            _admit_member(client, env46, tid, o_hdr, uid)
             assert (
                 client.post(
                     f"/api/v1/tenants/{tid}/memberships/{uid}/roles",

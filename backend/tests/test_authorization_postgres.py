@@ -377,11 +377,12 @@ def test_non_owner_role_and_forced_rls(secured_database: SecurityDatabase) -> No
     with secured_database.app.sessions.begin() as s:
         require_application_role(s)
         assert s.scalar(text("SELECT current_user")) == secured_database.role
+        # TENANT_TABLES + APPEND_ONLY_TENANT_TABLES + security_events + account_invitations
         assert s.scalar(
             text(
                 "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=current_schema() AND c.relrowsecurity AND c.relforcerowsecurity"
             )
-        ) == len(TENANT_TABLES) + len(APPEND_ONLY_TENANT_TABLES) + 1
+        ) == len(TENANT_TABLES) + len(APPEND_ONLY_TENANT_TABLES) + 2
     with (
         Session(secured_database.admin) as s,
         pytest.raises(RuntimeError, match="non-owner"),

@@ -18,9 +18,12 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 from viora.config import AuthSettings, Settings
 from viora.database_roles import grant_application_privileges
 from viora.db import Database
+from viora.identity.auth import AuthFailure
 from viora.identity.public import AuthService, IdentityAttributeKind, provision_account
 from viora.institution.bootstrap import bootstrap_institution
 from viora.main import create_app
+
+from backend.tests.h2_support import activate_onboarded_fixture
 
 pytestmark = pytest.mark.postgres
 ROOT = Path(__file__).resolve().parents[2]
@@ -118,7 +121,11 @@ def _settings(env: R54Env) -> Settings:
 
 
 def _login_headers(auth: AuthService, email: str) -> dict[str, str]:
-    pair = auth.login(IdentityAttributeKind.email, email, PASSWORD)
+    try:
+        pair = auth.login(IdentityAttributeKind.email, email, PASSWORD)
+    except AuthFailure:
+        activate_onboarded_fixture(auth, email, PASSWORD)
+        pair = auth.login(IdentityAttributeKind.email, email, PASSWORD)
     return {"Authorization": f"Bearer {pair.access_token.get_secret_value()}"}
 
 
@@ -138,9 +145,7 @@ def test_r54_performance_rankings_ties_absent_corrections_and_scoping(
         env_r54.admin_db.sessions, name="R54 Institute", owner_user_id=owner.user_id
     ).tenant_id
 
-    with TestClient(
-        create_app(settings=cfg, database=env_r54.app_db)
-    ) as client:
+    with TestClient(create_app(settings=cfg, database=env_r54.app_db)) as client:
         hdr = _login_headers(auth, "owner@r54.edu")
         dept_id = client.post(
             f"/api/v1/tenants/{tenant}/departments",
@@ -197,6 +202,8 @@ def test_r54_performance_rankings_ties_absent_corrections_and_scoping(
                 "initial_password": PASSWORD.get_secret_value(),
             },
         ).json()["member"]["user_id"]
+        activate_onboarded_fixture(auth, "coord@r54.edu", PASSWORD)
+        activate_onboarded_fixture(auth, "teacher@r54.edu", PASSWORD)
 
         students: list[str] = []
         for idx in range(1, 5):
@@ -210,6 +217,7 @@ def test_r54_performance_rankings_ties_absent_corrections_and_scoping(
                     "initial_password": PASSWORD.get_secret_value(),
                 },
             ).json()["member"]["user_id"]
+            activate_onboarded_fixture(auth, f"s{idx}@r54.edu", PASSWORD)
             students.append(sid)
             assert (
                 client.post(
@@ -302,7 +310,9 @@ def test_r54_performance_rankings_ties_absent_corrections_and_scoping(
                 json={
                     "responses": {
                         "q1": {"selected_option_id": opt},
-                        "q2": {"text_response": f"Immediate answer from student {idx + 1}"},
+                        "q2": {
+                            "text_response": f"Immediate answer from student {idx + 1}"
+                        },
                     },
                     "marked_for_review": [],
                 },

@@ -8,6 +8,7 @@ import {
   StatusBadge,
 } from "../../components/common/UiPrimitives";
 import { useActionFeedback } from "../common/useActionFeedback";
+import { AttemptAutosave, autosaveDelayMs } from "./attemptAutosave";
 
 type OfficialAttemptDetail = components["schemas"]["OfficialAttemptDetail"];
 type StudentQuestionResponse = components["schemas"]["StudentQuestionResponse"];
@@ -61,8 +62,11 @@ export function OfficialAttemptRunner({
   const [confirmSubmit, setConfirmSubmit] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const dirtyRef = useRef(false);
-  const savingPromiseRef = useRef<Promise<void> | null>(null);
+  const autosaveRef = useRef(new AttemptAutosave({
+    responses: initialAttempt.responses ?? {},
+    marked_for_review: [...(initialAttempt.marked_for_review ?? [])],
+  }));
+  const attemptIdRef = useRef(initialAttempt.attempt_id);
   const autosaveTimerRef = useRef<number | null>(null);
   const autoExpiredCheckRef = useRef(false);
   const responsesRef = useRef(responses);
@@ -75,10 +79,16 @@ export function OfficialAttemptRunner({
 
   useEffect(() => {
     setAttempt(initialAttempt);
-    setResponses(initialAttempt.responses ?? {});
-    setMarked(initialAttempt.marked_for_review ?? []);
-    dirtyRef.current = false;
-    setSaveState("idle");
+    if (attemptIdRef.current !== initialAttempt.attempt_id) {
+      attemptIdRef.current = initialAttempt.attempt_id;
+      setResponses(initialAttempt.responses ?? {});
+      setMarked(initialAttempt.marked_for_review ?? []);
+      autosaveRef.current = new AttemptAutosave({
+        responses: initialAttempt.responses ?? {},
+        marked_for_review: [...(initialAttempt.marked_for_review ?? [])],
+      });
+      setSaveState("idle");
+    }
     if (initialAttempt.expires_at && initialAttempt.status === "in_progress") {
       const serverNowMs = Date.parse(initialAttempt.server_now);
       const expiresMs = Date.parse(initialAttempt.expires_at);
@@ -95,48 +105,52 @@ export function OfficialAttemptRunner({
     }
   }, [initialAttempt]);
 
-  const flushAutosave = useCallback(async () => {
-    if (attempt.status !== "in_progress" || !dirtyRef.current) return;
-    dirtyRef.current = false;
+  const { setActionError } = feedback;
+  const flushAutosave = useCallback(async (): Promise<boolean> => {
+    if (attempt.status !== "in_progress") return !autosaveRef.current.pending;
     setSaveState("saving");
-    const run = (async () => {
+    const run = autosaveRef.current.flush(async (payload) => {
+      if (deadlineMsRef.current !== null &&
+          Date.now() + clockOffsetMsRef.current >= deadlineMsRef.current) {
+        throw new Error("The deadline has passed. Unsaved changes could not be persisted.");
+      }
       const res = await apiClient.PATCH(
         "/api/v1/tenants/{tenant_id}/assessment-attempts/{attempt_id}/responses",
         {
           params: { path: { tenant_id: tenantId, attempt_id: attempt.attempt_id } },
-          body: {
-            responses: responsesRef.current,
-            marked_for_review: markedRef.current,
-          },
+          body: payload,
         },
       );
-      if (res.data) {
-        setAttempt(res.data);
-        onAttemptUpdated?.(res.data);
-        setSaveState("saved");
-      } else {
-        setSaveState("idle");
-        const refresh = await apiClient.GET(
-          "/api/v1/tenants/{tenant_id}/assessment-attempts/{attempt_id}",
-          {
-            params: { path: { tenant_id: tenantId, attempt_id: attempt.attempt_id } },
-          },
-        );
-        if (refresh.data) {
-          setAttempt(refresh.data);
-          onAttemptUpdated?.(refresh.data);
-        }
-      }
-    })();
-    savingPromiseRef.current = run;
+      if (!res.data) throw new Error("Unable to save responses. Please retry before the deadline.");
+      setAttempt(res.data);
+      onAttemptUpdated?.(res.data);
+    });
     try {
       await run;
-    } finally {
-      if (savingPromiseRef.current === run) {
-        savingPromiseRef.current = null;
-      }
+      setSaveState("saved");
+      setActionError(null);
+      return true;
+    } catch (error: unknown) {
+      setSaveState("idle");
+      setActionError({
+        status: 0,
+        code: "answer_save_failed",
+        message: error instanceof Error ? error.message : "Unable to save responses. Please retry.",
+      });
+      return false;
     }
-  }, [apiClient, attempt.attempt_id, attempt.status, onAttemptUpdated, tenantId]);
+  }, [apiClient, attempt.attempt_id, attempt.status, onAttemptUpdated, setActionError, tenantId]);
+
+  const queueAutosave = () => {
+    autosaveRef.current.update({
+      responses: responsesRef.current,
+      marked_for_review: markedRef.current,
+    });
+    setSaveState("idle");
+    if (autosaveDelayMs(deadlineMsRef.current, Date.now() + clockOffsetMsRef.current) === 0) {
+      void flushAutosave();
+    }
+  };
 
   // Debounced autosave when responses or marked flags change
   useEffect(() => {
@@ -146,10 +160,10 @@ export function OfficialAttemptRunner({
     }
     autosaveTimerRef.current = window.setTimeout(() => {
       autosaveTimerRef.current = null;
-      if (dirtyRef.current) {
+      if (autosaveRef.current.pending) {
         void flushAutosave();
       }
-    }, 1200);
+    }, autosaveDelayMs(deadlineMsRef.current, Date.now() + clockOffsetMsRef.current));
     return () => {
       if (autosaveTimerRef.current !== null) {
         window.clearTimeout(autosaveTimerRef.current);
@@ -172,33 +186,39 @@ export function OfficialAttemptRunner({
       if (rem === 0 && !autoExpiredCheckRef.current) {
         autoExpiredCheckRef.current = true;
         void (async () => {
-          if (savingPromiseRef.current) {
-            await savingPromiseRef.current;
-          }
-          const refresh = await apiClient.GET(
-            "/api/v1/tenants/{tenant_id}/assessment-attempts/{attempt_id}",
-            {
-              params: { path: { tenant_id: tenantId, attempt_id: attempt.attempt_id } },
-            },
-          );
-          if (refresh.data) {
-            setAttempt(refresh.data);
-            onAttemptUpdated?.(refresh.data);
+          await flushAutosave();
+          try {
+            const refresh = await apiClient.GET(
+              "/api/v1/tenants/{tenant_id}/assessment-attempts/{attempt_id}",
+              {
+                params: { path: { tenant_id: tenantId, attempt_id: attempt.attempt_id } },
+              },
+            );
+            if (refresh.data) {
+              setAttempt(refresh.data);
+              onAttemptUpdated?.(refresh.data);
+            } else {
+              throw new Error("Unable to confirm assessment expiry. Refresh to check its status.");
+            }
+          } catch {
+            setActionError({ status: 0, code: "expiry_refresh_failed", message: "Unable to confirm assessment expiry. Refresh to check its status." });
+            autoExpiredCheckRef.current = false;
           }
         })();
       }
     }, 1000);
     return () => window.clearInterval(interval);
-  }, [apiClient, attempt.attempt_id, attempt.status, onAttemptUpdated, tenantId]);
+  }, [apiClient, attempt.attempt_id, attempt.status, flushAutosave, onAttemptUpdated, setActionError, tenantId]);
 
   const handleConfirmSubmit = async () => {
     if (autosaveTimerRef.current !== null) {
       window.clearTimeout(autosaveTimerRef.current);
       autosaveTimerRef.current = null;
     }
-    dirtyRef.current = false;
-    if (savingPromiseRef.current) {
-      await savingPromiseRef.current;
+    setSubmitting(true);
+    if (!(await flushAutosave())) {
+      setSubmitting(false);
+      return;
     }
     await feedback.runApiAction({
       setBusy: setSubmitting,
@@ -229,18 +249,18 @@ export function OfficialAttemptRunner({
 
   const questions = attempt.questions;
   const activeQ = questions[currentIdx] ?? null;
-  const isEditable = attempt.status === "in_progress";
+  const isEditable = attempt.status === "in_progress" && !submitting && (remainingSeconds === null || remainingSeconds > 0);
   const answeredCount = questions.filter((q) => hasAnswer(responses[q.question_id])).length;
   const markedSet = new Set(marked);
 
   const toggleMark = (qid: string) => {
     if (!isEditable) return;
-    dirtyRef.current = true;
     const next = markedRef.current.includes(qid)
       ? markedRef.current.filter((id) => id !== qid)
       : [...markedRef.current, qid];
     markedRef.current = next;
     setMarked(next);
+    queueAutosave();
   };
 
   return (
@@ -391,7 +411,6 @@ export function OfficialAttemptRunner({
                         disabled={!isEditable}
                         checked={selected}
                         onChange={() => {
-                          dirtyRef.current = true;
                           const next = {
                             ...responsesRef.current,
                             [activeQ.question_id]: {
@@ -401,6 +420,7 @@ export function OfficialAttemptRunner({
                           };
                           responsesRef.current = next;
                           setResponses(next);
+                          queueAutosave();
                         }}
                       />
                       <span>{opt.text}</span>
@@ -411,13 +431,13 @@ export function OfficialAttemptRunner({
             ) : (
               <textarea
                 className="viora-textarea"
+                aria-label={`Response for question ${activeQ.order_index + 1}`}
                 rows={activeQ.question_type === "descriptive" ? 6 : 3}
                 disabled={!isEditable}
                 placeholder="Type your response here…"
                 value={responses[activeQ.question_id]?.text_response ?? ""}
                 onChange={(e) => {
                   const val = e.target.value;
-                  dirtyRef.current = true;
                   const next = {
                     ...responsesRef.current,
                     [activeQ.question_id]: {
@@ -427,6 +447,7 @@ export function OfficialAttemptRunner({
                   };
                   responsesRef.current = next;
                   setResponses(next);
+                  queueAutosave();
                 }}
               />
             )}
@@ -469,7 +490,6 @@ export function OfficialAttemptRunner({
                     type="button"
                     className="viora-btn viora-btn-sm"
                     onClick={() => {
-                      dirtyRef.current = true;
                       void flushAutosave();
                     }}
                   >

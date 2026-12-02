@@ -19,10 +19,13 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 from viora.config import AuthSettings, Settings
 from viora.database_roles import grant_application_privileges
 from viora.db import Database
+from viora.identity.auth import AuthFailure
 from viora.identity.public import AuthService, IdentityAttributeKind, provision_account
 from viora.institution.bootstrap import bootstrap_institution
 from viora.main import create_app
 from viora.storage.public import local_artifact_store
+
+from backend.tests.h2_support import activate_onboarded_fixture
 
 pytestmark = pytest.mark.postgres
 PASSWORD = SecretStr("r43 integration passphrase 42")
@@ -94,7 +97,11 @@ def _settings(env: R43Env) -> Settings:
 
 
 def _login_headers(auth: AuthService, email: str) -> dict[str, str]:
-    pair = auth.login(IdentityAttributeKind.email, email, PASSWORD)
+    try:
+        pair = auth.login(IdentityAttributeKind.email, email, PASSWORD)
+    except AuthFailure:
+        activate_onboarded_fixture(auth, email, PASSWORD)
+        pair = auth.login(IdentityAttributeKind.email, email, PASSWORD)
     return {"Authorization": f"Bearer {pair.access_token.get_secret_value()}"}
 
 
@@ -185,6 +192,13 @@ def test_r4_3_classrooms_materials_announcements_and_personal_learning_handoff(
                 "initial_password": PASSWORD.get_secret_value(),
             },
         ).json()["member"]["user_id"]
+
+        for fixture_email in (
+            "teacher@r43.edu",
+            "student@r43.edu",
+            "outsider@r43.edu",
+        ):
+            activate_onboarded_fixture(auth, fixture_email, PASSWORD)
 
         assert (
             client.post(

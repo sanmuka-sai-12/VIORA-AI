@@ -3,6 +3,11 @@ import type {
   PracticeQuizAttemptRecord,
   PracticeQuizData,
 } from "../../api/client";
+import { escapeHtml } from "../../utils/exportUtils";
+import {
+  exportAcademicPdf,
+  renderMarkdownMathToHtml,
+} from "../../utils/pdfExport";
 import { RichAcademicContent } from "../common/RichAcademicContent";
 import { StatusBadge } from "../common/UiPrimitives";
 
@@ -72,6 +77,44 @@ export function PracticeQuizViewer({
         </div>
 
         <div className="viora-row" style={{ gap: "0.35rem" }}>
+          {!takingNewAttempt && activeAttempt && (
+            <button
+              type="button"
+              className="viora-btn viora-btn-sm"
+              onClick={() => {
+                const bodyHtml = activeAttempt.results
+                  .map((r, idx) => {
+                    const q = quiz.questions.find((item) => item.question_id === r.question_id);
+                    const promptHtml = q ? renderMarkdownMathToHtml(q.prompt) : escapeHtml(r.question_id);
+                    const expHtml = r.explanation ? renderMarkdownMathToHtml(r.explanation) : "";
+                    return `<div class="qa-card">
+                      <div class="qa-head"><span>Question ${idx + 1}</span><span>${
+                        r.is_correct ? "Correct" : "Incorrect"
+                      }</span></div>
+                      <div>${promptHtml}</div>
+                      <p><strong>Your Answer:</strong> ${escapeHtml(
+                        q?.options[r.selected_index] ?? `Option ${r.selected_index + 1}`,
+                      )} · <strong>Correct Answer:</strong> ${escapeHtml(
+                        q?.options[r.correct_index] ?? `Option ${r.correct_index + 1}`,
+                      )}</p>
+                      ${expHtml ? `<div><strong>Explanation:</strong>${expHtml}</div>` : ""}
+                    </div>`;
+                  })
+                  .join("");
+                exportAcademicPdf({
+                  title: "Personal Practice Quiz Results",
+                  subtitle: `Difficulty: ${quiz.difficulty}`,
+                  metadata: [
+                    { label: "Score", value: `${activeAttempt.score} / ${activeAttempt.total_questions} (${activeAttempt.percentage}%)` },
+                    { label: "Submitted", value: new Date(activeAttempt.submitted_at).toLocaleString() },
+                  ],
+                  bodyHtml,
+                });
+              }}
+            >
+              Export PDF
+            </button>
+          )}
           {!takingNewAttempt && (
             <button
               type="button"

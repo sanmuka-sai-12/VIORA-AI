@@ -18,9 +18,12 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 from viora.config import AuthSettings, Settings
 from viora.database_roles import grant_application_privileges
 from viora.db import Database
+from viora.identity.auth import AuthFailure
 from viora.identity.public import AuthService, IdentityAttributeKind, provision_account
 from viora.institution.bootstrap import bootstrap_institution
 from viora.main import create_app
+
+from backend.tests.h2_support import activate_onboarded_fixture
 
 pytestmark = pytest.mark.postgres
 ROOT = Path(__file__).resolve().parents[2]
@@ -118,7 +121,11 @@ def _settings(env: R51Env) -> Settings:
 
 
 def _login_headers(auth: AuthService, email: str) -> dict[str, str]:
-    pair = auth.login(IdentityAttributeKind.email, email, PASSWORD)
+    try:
+        pair = auth.login(IdentityAttributeKind.email, email, PASSWORD)
+    except AuthFailure:
+        activate_onboarded_fixture(auth, email, PASSWORD)
+        pair = auth.login(IdentityAttributeKind.email, email, PASSWORD)
     return {"Authorization": f"Bearer {pair.access_token.get_secret_value()}"}
 
 
@@ -138,9 +145,7 @@ def test_r51_official_assessments_lifecycle_immutability_and_answer_key_protecti
         env_r51.admin_db.sessions, name="R51 Institute", owner_user_id=owner.user_id
     ).tenant_id
 
-    with TestClient(
-        create_app(settings=cfg, database=env_r51.app_db)
-    ) as client:
+    with TestClient(create_app(settings=cfg, database=env_r51.app_db)) as client:
         hdr = _login_headers(auth, "owner@r51.edu")
         dept_id = client.post(
             f"/api/v1/tenants/{tenant}/departments",
@@ -221,6 +226,9 @@ def test_r51_official_assessments_lifecycle_immutability_and_answer_key_protecti
                 "initial_password": PASSWORD.get_secret_value(),
             },
         ).json()["member"]["user_id"]
+
+        for fixture_email in ("t1@r51.edu", "t2@r51.edu", "student@r51.edu"):
+            activate_onboarded_fixture(auth, fixture_email, PASSWORD)
 
         assert (
             client.post(

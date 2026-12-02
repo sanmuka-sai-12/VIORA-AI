@@ -78,7 +78,6 @@ export function CollegeFacultyPage() {
   const [onboardPhone, setOnboardPhone] = useState("");
   const [onboardContactEmail, setOnboardContactEmail] = useState("");
   const [onboardOffice, setOnboardOffice] = useState("");
-  const [onboardPassword, setOnboardPassword] = useState("");
   const [adding, setAdding] = useState(false);
   const [latestInvite, setLatestInvite] = useState<{
     name: string;
@@ -358,12 +357,6 @@ export function CollegeFacultyPage() {
       feedback.setValidationError("Valid faculty name and email are required.");
       return;
     }
-    if (onboardPassword && onboardPassword.length < 12) {
-      feedback.setValidationError(
-        "Initial password must be at least 12 characters (or leave blank to send an invitation).",
-      );
-      return;
-    }
 
     setLatestInvite(null);
     let onboarded: MemberOnboardResponse | null = null;
@@ -376,7 +369,6 @@ export function CollegeFacultyPage() {
             email: onboardEmail.trim(),
             display_name: onboardName.trim(),
             role: initialRole,
-            initial_password: onboardPassword ? onboardPassword : null,
           },
         }),
       fallbackError: "Unable to onboard faculty member.",
@@ -443,7 +435,6 @@ export function CollegeFacultyPage() {
     setOnboardPhone("");
     setOnboardContactEmail("");
     setOnboardOffice("");
-    setOnboardPassword("");
     reload();
   };
 
@@ -573,7 +564,7 @@ export function CollegeFacultyPage() {
         <AlertBanner
           tone="info"
           title={`Invitation ready for ${latestInvite.name} (${latestInvite.email})`}
-          message={`Share this one-time activation link or token: ${window.location.origin}/?invite=${latestInvite.token}`}
+          message={`Share this one-time invitation link: ${window.location.origin}/#invite=${latestInvite.token}`}
         />
       )}
 
@@ -703,20 +694,6 @@ export function CollegeFacultyPage() {
                 />
               </FormField>
 
-              <FormField
-                label="Initial Password (optional, 12+ chars)"
-                htmlFor="faculty-onboard-password"
-              >
-                <input
-                  id="faculty-onboard-password"
-                  type="password"
-                  className="viora-input"
-                  placeholder="Leave blank to generate invite"
-                  value={onboardPassword}
-                  onChange={(e) => setOnboardPassword(e.target.value)}
-                  disabled={adding}
-                />
-              </FormField>
             </div>
 
             <div className="viora-row">
@@ -725,11 +702,7 @@ export function CollegeFacultyPage() {
                 className="viora-btn viora-btn-primary"
                 disabled={adding}
               >
-                {adding
-                  ? "Onboarding..."
-                  : onboardPassword
-                    ? "Create Faculty Account"
-                    : "Invite Faculty Member"}
+                {adding ? "Onboarding..." : "Invite Faculty Member"}
               </button>
             </div>
           </form>

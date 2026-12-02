@@ -19,9 +19,12 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 from viora.config import AuthSettings, Settings
 from viora.database_roles import grant_application_privileges
 from viora.db import Database
+from viora.identity.auth import AuthFailure
 from viora.identity.public import AuthService, IdentityAttributeKind, provision_account
 from viora.institution.bootstrap import bootstrap_institution
 from viora.main import create_app
+
+from backend.tests.h2_support import activate_onboarded_fixture
 
 pytestmark = pytest.mark.postgres
 PASSWORD = SecretStr("r42 integration passphrase 42")
@@ -93,11 +96,17 @@ def _settings(env: R42Env) -> Settings:
 
 
 def _login_headers(auth: AuthService, email: str) -> dict[str, str]:
-    pair = auth.login(IdentityAttributeKind.email, email, PASSWORD)
+    try:
+        pair = auth.login(IdentityAttributeKind.email, email, PASSWORD)
+    except AuthFailure:
+        activate_onboarded_fixture(auth, email, PASSWORD)
+        pair = auth.login(IdentityAttributeKind.email, email, PASSWORD)
     return {"Authorization": f"Bearer {pair.access_token.get_secret_value()}"}
 
 
-def test_r4_2_independent_responsibilities_rosters_and_revocation(env_r42: R42Env) -> None:
+def test_r4_2_independent_responsibilities_rosters_and_revocation(
+    env_r42: R42Env,
+) -> None:
     cfg = _settings(env_r42)
     auth = AuthService(env_r42.admin_db.sessions, cfg.auth)  # type: ignore[arg-type]
 
@@ -196,6 +205,14 @@ def test_r4_2_independent_responsibilities_rosters_and_revocation(env_r42: R42En
                 "initial_password": PASSWORD.get_secret_value(),
             },
         ).json()["member"]["user_id"]
+
+        for fixture_email in (
+            "faculty@r42.edu",
+            "a2@r42.edu",
+            "a1@r42.edu",
+            "b1@r42.edu",
+        ):
+            activate_onboarded_fixture(auth, fixture_email, PASSWORD)
 
         assert (
             client.patch(

@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from math import ceil
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -555,7 +556,7 @@ class SqlAssessmentRepository:
         if (
             row.status == "in_progress"
             and row.expires_at is not None
-            and now > row.expires_at
+            and now >= row.expires_at
         ):
             row.status = "expired"
             row.updated_at = now
@@ -564,7 +565,7 @@ class SqlAssessmentRepository:
         remaining: int | None = None
         if row.expires_at is not None:
             if row.status == "in_progress":
-                remaining = max(0, int((row.expires_at - now).total_seconds()))
+                remaining = max(0, ceil((row.expires_at - now).total_seconds()))
             else:
                 remaining = 0
 
@@ -723,7 +724,7 @@ class SqlAssessmentRepository:
                 "This assessment attempt has already been submitted",
             )
         if row.status == "expired" or (
-            row.expires_at is not None and now > row.expires_at
+            row.expires_at is not None and now >= row.expires_at
         ):
             raise AccessError(
                 409,
@@ -910,14 +911,21 @@ class SqlAssessmentRepository:
             max_sum.quantize(Decimal("0.01")),
         )
 
+    def _published_deadline(self, assessment: OfficialAssessment) -> datetime | None:
+        """Use the same immutable availability window as student attempt admission."""
+        if assessment.published_version_id is None:
+            return None
+        return self._require_version(
+            assessment.tenant_id, assessment.published_version_id
+        ).available_until
+
     def _is_closed_for_results(
         self, assessment: OfficialAssessment, now: datetime
     ) -> bool:
         if assessment.status == "withdrawn":
             return True
-        return bool(
-            assessment.available_until is not None and now >= assessment.available_until
-        )
+        deadline = self._published_deadline(assessment)
+        return deadline is not None and now >= deadline
 
     def get_evaluation_dashboard(
         self, context: TenantContext, assessment_id: UUID
@@ -1009,7 +1017,7 @@ class SqlAssessmentRepository:
             assessment_id=assessment.id,
             title=assessment.title,
             assessment_status=assessment.status,  # type: ignore[arg-type]
-            available_until=assessment.available_until,
+            available_until=self._published_deadline(assessment),
             is_closed_for_results=is_closed,
             latest_result_version=assessment.latest_result_version,
             results_published_at=assessment.results_published_at,
@@ -1445,6 +1453,18 @@ class SqlAssessmentRepository:
             prev_rank = rank
         return ranks
 
+    @staticmethod
+    def _publication_max_marks(pub: OfficialAssessmentResultPublication) -> float:
+        """Absent students use the largest immutable attempt maximum in this result.
+
+        Publications can contain multiple assessment versions. Present students
+        retain their own maximum; absence has no attempt version to select from.
+        Never infer historical marks from the current draft or current roster.
+        """
+        if not pub.results_snapshot:
+            raise AccessError(409, "invalid_result_snapshot", "Published results contain no mark denominators")
+        return max(float(str(entry["max_total_marks"])) for entry in pub.results_snapshot.values())
+
     def get_subject_performance(
         self, context: TenantContext, offering_id: UUID
     ) -> SubjectPerformanceDashboardResponse:
@@ -1464,20 +1484,20 @@ class SqlAssessmentRepository:
         stu_awarded: dict[UUID, float] = {uid: 0.0 for uid in enrolled_ids}
         stu_completed: dict[UUID, int] = {uid: 0 for uid in enrolled_ids}
         stu_absent: dict[UUID, int] = {uid: 0 for uid in enrolled_ids}
-        total_published_max = 0.0
+        stu_max: dict[UUID, float] = {uid: 0.0 for uid in enrolled_ids}
 
         assessment_stats: list[AssessmentPerformanceStats] = []
         for assessment, pub in pubs:
             snapshot = pub.results_snapshot or {}
             present_pcts: list[float] = []
             present_marks: list[float] = []
-            max_m = float(assessment.total_marks)
+            max_m = self._publication_max_marks(pub)
             for uid in enrolled_ids:
                 entry = snapshot.get(str(uid))
                 if entry is not None:
                     aw = float(entry["awarded_total_marks"])  # type: ignore[arg-type]
                     mx = float(entry["max_total_marks"])  # type: ignore[arg-type]
-                    max_m = mx
+                    stu_max[uid] += mx
                     stu_awarded[uid] += aw
                     stu_completed[uid] += 1
                     present_marks.append(aw)
@@ -1485,7 +1505,7 @@ class SqlAssessmentRepository:
                         present_pcts.append(round((aw / mx) * 100.0, 2))
                 else:
                     stu_absent[uid] += 1
-            total_published_max += max_m
+                    stu_max[uid] += max_m
             present_cnt = len(present_marks)
             absent_cnt = len(enrolled_ids) - present_cnt
             assessment_stats.append(
@@ -1517,8 +1537,8 @@ class SqlAssessmentRepository:
         pct_by_student: dict[UUID, float | None] = {}
         for uid, s_name, _ in enrolled:
             pct = (
-                round((stu_awarded[uid] / total_published_max) * 100.0, 2)
-                if (total_published_max > 0 and stu_completed[uid] > 0)
+                round((stu_awarded[uid] / stu_max[uid]) * 100.0, 2)
+                if (stu_max[uid] > 0 and stu_completed[uid] > 0)
                 else None
             )
             pct_by_student[uid] = pct
@@ -1539,7 +1559,7 @@ class SqlAssessmentRepository:
                     published_assessments_count=len(pubs),
                     absent_count=stu_absent[uid],
                     total_awarded_marks=round(stu_awarded[uid], 2),
-                    total_max_marks=round(total_published_max, 2),
+                    total_max_marks=round(stu_max[uid], 2),
                     percentage=pct_by_student[uid],
                 )
             )
@@ -1606,27 +1626,30 @@ class SqlAssessmentRepository:
 
         for oid, off_name, subj_name in sec_offerings:
             off_pubs = pubs_by_off.get(oid, [])
-            off_pub_max = sum(float(a.total_marks) for a, _ in off_pubs)
+            publication_maxima = {p.id: self._publication_max_marks(p) for _, p in off_pubs}
             enr_set = enrolled_by_off.get(oid, set())
             off_pcts: list[float] = []
             present_slots = 0
             absent_slots = 0
             for uid in enr_set:
                 aw_sum = 0.0
+                max_sum = 0.0
                 comp = 0
                 abs_c = 0
                 for _, p in off_pubs:
                     entry = (p.results_snapshot or {}).get(str(uid))
                     if entry is not None:
                         aw_sum += float(entry["awarded_total_marks"])  # type: ignore[arg-type]
+                        max_sum += float(str(entry["max_total_marks"]))
                         comp += 1
                         present_slots += 1
                     else:
+                        max_sum += publication_maxima[p.id]
                         abs_c += 1
                         absent_slots += 1
-                stu_off_stats[(uid, oid)] = (aw_sum, off_pub_max, comp, abs_c)
-                if off_pub_max > 0 and comp > 0:
-                    off_pcts.append(round((aw_sum / off_pub_max) * 100.0, 2))
+                stu_off_stats[(uid, oid)] = (aw_sum, max_sum, comp, abs_c)
+                if max_sum > 0 and comp > 0:
+                    off_pcts.append(round((aw_sum / max_sum) * 100.0, 2))
             subj_summaries.append(
                 ClassSubjectPerformanceSummary(
                     offering_id=oid,
@@ -1801,7 +1824,7 @@ class SqlAssessmentRepository:
                             published_at=pub.created_at,
                             status="absent",
                             awarded_marks=None,
-                            max_marks=float(assessment.total_marks),
+                            max_marks=self._publication_max_marks(pub),
                             percentage=None,
                         )
                     )

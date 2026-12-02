@@ -5,7 +5,12 @@ import { AlertBanner, FormField, SectionCard } from "../../components/common/UiP
 
 function initialInviteTokenFromUrl(): string {
   if (typeof window === "undefined") return "";
-  return new URLSearchParams(window.location.search).get("invite") ?? "";
+  const url = new URL(window.location.href);
+  return (
+    url.searchParams.get("invite") ??
+    new URLSearchParams(url.hash.slice(1)).get("invite") ??
+    ""
+  );
 }
 
 export function LoginPage() {
@@ -103,9 +108,10 @@ export function LoginPage() {
           "Your account is now active. Sign in with your email and new password.",
         );
         setMode("login");
-        if (typeof window !== "undefined" && window.location.search.includes("invite=")) {
+        if (typeof window !== "undefined") {
           const url = new URL(window.location.href);
           url.searchParams.delete("invite");
+          url.hash = "";
           window.history.replaceState({}, "", url.toString());
         }
       }
@@ -121,7 +127,7 @@ export function LoginPage() {
         subtitle={
           mode === "login"
             ? "Use your institution-verified email or phone credential."
-            : "Set your password to activate your institution-provisioned account."
+            : "New accounts can set a first password after trusted email verification. Existing accounts must sign in to accept membership."
         }
       >
         {mode === "login" ? (

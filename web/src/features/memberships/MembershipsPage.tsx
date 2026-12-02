@@ -47,7 +47,6 @@ export function MembershipsPage({ embedded = false }: { embedded?: boolean }) {
   const [onboardName, setOnboardName] = useState("");
   const [onboardEmail, setOnboardEmail] = useState("");
   const [onboardRole, setOnboardRole] = useState<InstitutionRole | "">("");
-  const [onboardPassword, setOnboardPassword] = useState("");
   const [latestInvite, setLatestInvite] = useState<{
     name: string;
     email: string;
@@ -93,12 +92,6 @@ export function MembershipsPage({ embedded = false }: { embedded?: boolean }) {
       feedback.setValidationError("Valid display name and email are required.");
       return;
     }
-    if (onboardPassword && onboardPassword.length < 12) {
-      feedback.setValidationError(
-        "Initial password must be at least 12 characters (or leave blank to generate an invite).",
-      );
-      return;
-    }
     setLatestInvite(null);
     await feedback.runApiAction({
       setBusy: setAdding,
@@ -109,7 +102,6 @@ export function MembershipsPage({ embedded = false }: { embedded?: boolean }) {
             email: onboardEmail.trim(),
             display_name: onboardName.trim(),
             role: onboardRole ? onboardRole : null,
-            initial_password: onboardPassword ? onboardPassword : null,
           },
         }),
       fallbackError: "Unable to onboard institutional member.",
@@ -117,7 +109,6 @@ export function MembershipsPage({ embedded = false }: { embedded?: boolean }) {
         setOnboardName("");
         setOnboardEmail("");
         setOnboardRole("");
-        setOnboardPassword("");
         if (data.invite_token) {
           setLatestInvite({
             name: data.member.display_name,
@@ -216,14 +207,14 @@ export function MembershipsPage({ embedded = false }: { embedded?: boolean }) {
         <AlertBanner
           tone="info"
           title={`Invitation ready for ${latestInvite.name} (${latestInvite.email})`}
-          message={`Share this one-time activation link: ${window.location.origin}/?invite=${latestInvite.token}`}
+          message={`Share this one-time invitation link: ${window.location.origin}/#invite=${latestInvite.token}`}
         />
       )}
 
       {flags.isAdmin && (
         <SectionCard
           title="Onboard Member"
-          subtitle="Create or associate an account by email. Leave Initial Password blank to generate an invitation token."
+          subtitle="Invite an existing account or create a pending account. New accounts require trusted email verification before activation."
         >
           <form onSubmit={handleAddMember} className="viora-stack">
             <div className="viora-grid viora-grid-2">
@@ -269,28 +260,10 @@ export function MembershipsPage({ embedded = false }: { embedded?: boolean }) {
                   ))}
                 </select>
               </FormField>
-              <FormField
-                label="Initial Password (optional, 12+ chars)"
-                htmlFor="mem-onboard-password"
-              >
-                <input
-                  id="mem-onboard-password"
-                  type="password"
-                  className="viora-input"
-                  placeholder="Leave blank to generate invite"
-                  value={onboardPassword}
-                  onChange={(e) => setOnboardPassword(e.target.value)}
-                  disabled={adding}
-                />
-              </FormField>
             </div>
             <div className="viora-row">
               <button type="submit" className="viora-btn viora-btn-primary" disabled={adding}>
-                {adding
-                  ? "Onboarding..."
-                  : onboardPassword
-                    ? "Create Member"
-                    : "Invite Member"}
+                {adding ? "Onboarding..." : "Invite Member"}
               </button>
             </div>
           </form>

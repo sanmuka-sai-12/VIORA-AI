@@ -73,7 +73,6 @@ export function CollegeStudentsPage() {
   const [onboardPhone, setOnboardPhone] = useState("");
   const [onboardContactEmail, setOnboardContactEmail] = useState("");
   const [onboardGuardianContact, setOnboardGuardianContact] = useState("");
-  const [onboardPassword, setOnboardPassword] = useState("");
   const [adding, setAdding] = useState(false);
   const [latestInvite, setLatestInvite] = useState<{
     name: string;
@@ -183,12 +182,6 @@ export function CollegeStudentsPage() {
       feedback.setValidationError("Valid student name and email are required.");
       return;
     }
-    if (onboardPassword && onboardPassword.length < 12) {
-      feedback.setValidationError(
-        "Initial password must be at least 12 characters (or leave blank to send an invitation).",
-      );
-      return;
-    }
 
     setLatestInvite(null);
     let onboarded: MemberOnboardResponse | null = null;
@@ -201,7 +194,6 @@ export function CollegeStudentsPage() {
             email: onboardEmail.trim(),
             display_name: onboardName.trim(),
             role: "student",
-            initial_password: onboardPassword ? onboardPassword : null,
           },
         }),
       fallbackError: "Unable to onboard student.",
@@ -274,7 +266,6 @@ export function CollegeStudentsPage() {
     setOnboardPhone("");
     setOnboardContactEmail("");
     setOnboardGuardianContact("");
-    setOnboardPassword("");
     reload();
   };
 
@@ -373,14 +364,14 @@ export function CollegeStudentsPage() {
         <AlertBanner
           tone="info"
           title={`Invitation ready for ${latestInvite.name} (${latestInvite.email})`}
-          message={`Share this one-time activation link or token: ${window.location.origin}/?invite=${latestInvite.token}`}
+          message={`Share this one-time invitation link: ${window.location.origin}/#invite=${latestInvite.token}`}
         />
       )}
 
       {flags.isAdmin && (
         <SectionCard
           title="Onboard Student"
-          subtitle="Create or associate a student account by email and assign their academic profile. Leave Initial Password blank to generate an invitation token."
+          subtitle="Invite a student and assign their academic profile. New accounts require trusted email verification before activation."
         >
           <form onSubmit={handleOnboardStudent} className="viora-stack">
             <div className="viora-grid viora-grid-3">
@@ -533,20 +524,6 @@ export function CollegeStudentsPage() {
                 />
               </FormField>
 
-              <FormField
-                label="Initial Password (optional, 12+ chars)"
-                htmlFor="student-onboard-password"
-              >
-                <input
-                  id="student-onboard-password"
-                  type="password"
-                  className="viora-input"
-                  placeholder="Leave blank to generate invite"
-                  value={onboardPassword}
-                  onChange={(e) => setOnboardPassword(e.target.value)}
-                  disabled={adding}
-                />
-              </FormField>
             </div>
 
             <div className="viora-row">
@@ -555,11 +532,7 @@ export function CollegeStudentsPage() {
                 className="viora-btn viora-btn-primary"
                 disabled={adding}
               >
-                {adding
-                  ? "Onboarding..."
-                  : onboardPassword
-                    ? "Create Student Account"
-                    : "Invite Student"}
+                {adding ? "Onboarding..." : "Invite Student"}
               </button>
             </div>
           </form>

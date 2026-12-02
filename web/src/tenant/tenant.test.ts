@@ -9,6 +9,7 @@ import {
   buildNavigationItems,
   defaultRouteForRoles,
   deriveRoleFlags,
+  resolveRouteForResponsibilities,
 } from "./navigation.ts";
 import { createTenantController } from "./tenantState.ts";
 import {
@@ -409,4 +410,40 @@ test("buildNavigationItems shows My Class and My Teaching Subjects only for assi
   });
   assert.equal(bothAssigned.some((i) => i.id === "teacher-class"), true);
   assert.equal(bothAssigned.some((i) => i.id === "teacher-subjects"), true);
+});
+
+test("resolveRouteForResponsibilities redirects unassigned teaching routes to valid landing route", () => {
+  const dualRoles = ["class_coordinator", "subject_teacher"];
+  assert.equal(
+    resolveRouteForResponsibilities("teacher-subjects", dualRoles, true, {
+      hasHomeroom: true,
+      hasTeachingSubjects: false,
+    }),
+    "teacher-class",
+  );
+  assert.equal(
+    resolveRouteForResponsibilities("teacher-class", dualRoles, true, {
+      hasHomeroom: false,
+      hasTeachingSubjects: true,
+    }),
+    "teacher-subjects",
+  );
+  assert.equal(
+    resolveRouteForResponsibilities(
+      "teacher-subjects",
+      ["subject_teacher", "student"],
+      true,
+      { hasHomeroom: false, hasTeachingSubjects: false },
+    ),
+    "student-learning",
+  );
+  assert.equal(
+    resolveRouteForResponsibilities(
+      "teacher-subjects",
+      ["institution_admin", "subject_teacher"],
+      true,
+      { hasHomeroom: false, hasTeachingSubjects: false },
+    ),
+    "teacher-subjects",
+  );
 });

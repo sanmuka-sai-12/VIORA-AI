@@ -33,9 +33,23 @@ import { TeacherSubjectsPage } from "./features/teaching/TeacherSubjectsPage";
 import {
   defaultRouteForRoles,
   deriveRoleFlags,
+  resolveRouteForResponsibilities,
   type AssignedResponsibilitiesFlags,
 } from "./tenant/navigation";
 import { TenantProvider, useTenant } from "./tenant/TenantContext";
+
+function initialMembershipInviteToken(): string | null {
+  const url = new URL(window.location.href);
+  const queryToken = url.searchParams.get("invite");
+  const token =
+    queryToken ?? new URLSearchParams(url.hash.slice(1)).get("invite");
+  if (queryToken) {
+    url.searchParams.delete("invite");
+    url.hash = `invite=${encodeURIComponent(queryToken)}`;
+    window.history.replaceState({}, "", url.toString());
+  }
+  return token;
+}
 
 function PortalRouter() {
   const { apiClient, snapshot: auth, controller: authController } = useAuth();
@@ -48,6 +62,11 @@ function PortalRouter() {
     academicTabFromPathname(window.location.pathname),
   );
   const [authBusy, setAuthBusy] = useState(false);
+  const [membershipInviteToken, setMembershipInviteToken] = useState<string | null>(
+    initialMembershipInviteToken,
+  );
+  const [inviteAccepting, setInviteAccepting] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
   const [selectedClassroomId, setSelectedClassroomId] = useState<string | undefined>(
     undefined,
   );
@@ -69,12 +88,12 @@ function PortalRouter() {
     selectedRoles.includes("subject_teacher");
 
   useEffect(() => {
+    setResponsibilities(undefined);
     if (
       auth.status !== "authenticated" ||
       !selectedTenantId ||
       !mayHaveTeachingResponsibilities
     ) {
-      setResponsibilities(undefined);
       return;
     }
     let cancelled = false;
@@ -91,6 +110,11 @@ function PortalRouter() {
             hasHomeroom: res.data.homeroom_sections.length > 0,
             hasTeachingSubjects: res.data.teaching_offerings.length > 0,
           });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setResponsibilities(undefined);
         }
       });
     return () => {
@@ -121,9 +145,16 @@ function PortalRouter() {
     responsibilities,
   );
 
+  const effectiveRequestedRoute = resolveRouteForResponsibilities(
+    requestedRoute,
+    selectedRoles,
+    tenant.selectedInstitution !== null,
+    responsibilities,
+  );
+
   const decision = evaluateRouteAccess({
     authStatus: auth.status,
-    requestedRoute,
+    requestedRoute: effectiveRequestedRoute,
     hasSelectedInstitution: tenant.selectedInstitution !== null,
     tenantStatus: tenant.status,
     defaultRoute,
@@ -148,6 +179,8 @@ function PortalRouter() {
 
   const handleLogout = async () => {
     setAuthBusy(true);
+    setResponsibilities(undefined);
+    setSelectedClassroomId(undefined);
     clearAllLearningSessionHints();
     tenantController.clear();
     await authController.logout();
@@ -155,8 +188,56 @@ function PortalRouter() {
     navigate("login");
   };
 
+  const handleAcceptMembershipInvite = async () => {
+    if (!membershipInviteToken || auth.status !== "authenticated") return;
+    setInviteAccepting(true);
+    setInviteError(null);
+    try {
+      const result = await authController.acceptMembershipInvite(
+        membershipInviteToken,
+      );
+      if (!result.ok) {
+        setInviteError("Unable to accept this invitation. Sign in with the invited account and retry.");
+        return;
+      }
+      setMembershipInviteToken(null);
+      const url = new URL(window.location.href);
+      url.searchParams.delete("invite");
+      url.hash = "";
+      window.history.replaceState({}, "", url.toString());
+      await tenantController.discover();
+    } catch {
+      setInviteError("Unable to accept this invitation. Sign in with the invited account and retry.");
+    } finally {
+      setInviteAccepting(false);
+    }
+  };
+
+  const membershipInviteBanner =
+    auth.status === "authenticated" && membershipInviteToken ? (
+      <div style={{ marginBottom: "1rem" }}>
+        <AlertBanner
+          tone={inviteError ? "error" : "info"}
+          title="Institution invitation"
+          message={inviteError ?? "Accept this institution membership as your signed-in account."}
+          action={
+            <button
+              type="button"
+              className="viora-btn viora-btn-sm"
+              disabled={inviteAccepting}
+              onClick={() => void handleAcceptMembershipInvite()}
+            >
+              {inviteAccepting ? "Accepting..." : "Accept Membership"}
+            </button>
+          }
+        />
+      </div>
+    ) : null;
+
   const handleSelectInstitution = (tenantId: string) => {
     const inst = tenant.institutions.find((item) => item.tenant_id === tenantId);
+    setResponsibilities(undefined);
+    setSelectedClassroomId(undefined);
     if (tenantController.selectInstitution(tenantId)) {
       navigate(defaultRouteForRoles(inst?.roles ?? [], true));
     }
@@ -259,6 +340,7 @@ function PortalRouter() {
             <AlertBanner tone="warning" message={auth.expiredReason} />
           </div>
         )}
+        {membershipInviteBanner}
         {renderMainContent()}
       </div>
     );
@@ -282,6 +364,7 @@ function PortalRouter() {
           <AlertBanner tone="warning" message={auth.expiredReason} />
         </div>
       )}
+      {membershipInviteBanner}
       <div key={workspaceKey}>{renderMainContent()}</div>
     </AppShell>
   );

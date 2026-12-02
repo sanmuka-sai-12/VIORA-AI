@@ -37,6 +37,7 @@ class _VectorColType(UserDefinedType):
 
 
 ischema_names.setdefault("vector", _VectorColType)
+ischema_names.setdefault("public.vector", _VectorColType)
 
 
 _PGVECTOR_384_COL_RE = re.compile(r'^(?:"?[^".]+"?\.)?vector\(384\)$')

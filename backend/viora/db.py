@@ -13,6 +13,7 @@ class Database:
     def __init__(self, settings: Settings) -> None:
         self.engine = create_engine(
             settings.database_url.get_secret_value(),
+            hide_parameters=True,
             pool_pre_ping=True,
             pool_size=settings.pool_size,
             max_overflow=0,

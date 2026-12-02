@@ -10,6 +10,11 @@ import {
   StatusBadge,
 } from "../../components/common/UiPrimitives";
 import { useActionFeedback } from "../common/useActionFeedback";
+import { escapeHtml } from "../../utils/exportUtils";
+import {
+  exportAcademicPdf,
+  renderMarkdownMathToHtml,
+} from "../../utils/pdfExport";
 import { AssessmentEvaluationPanel } from "./AssessmentEvaluationPanel";
 import { OfficialAttemptRunner } from "./OfficialAttemptRunner";
 
@@ -705,6 +710,7 @@ export function ClassroomAssessmentsTab({
               <FormField label="Assessment Type">
                 <select
                   className="viora-select"
+                  aria-label="Assessment Type"
                   value={kind}
                   onChange={(e) => setKind(e.target.value as AssessmentKind)}
                 >
@@ -715,6 +721,7 @@ export function ClassroomAssessmentsTab({
               <FormField label="Title">
                 <input
                   className="viora-input"
+                  aria-label="Assessment Title"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="e.g., Midterm Examination"
@@ -723,6 +730,7 @@ export function ClassroomAssessmentsTab({
               <FormField label="Duration (minutes)">
                 <input
                   className="viora-input"
+                  aria-label="Duration (minutes)"
                   type="number"
                   min={1}
                   max={600}
@@ -733,6 +741,7 @@ export function ClassroomAssessmentsTab({
               <FormField label="Available From">
                 <input
                   className="viora-input"
+                  aria-label="Available From"
                   type="datetime-local"
                   value={availableFrom}
                   onChange={(e) => setAvailableFrom(e.target.value)}
@@ -741,6 +750,7 @@ export function ClassroomAssessmentsTab({
               <FormField label="Available Until">
                 <input
                   className="viora-input"
+                  aria-label="Available Until"
                   type="datetime-local"
                   value={availableUntil}
                   onChange={(e) => setAvailableUntil(e.target.value)}
@@ -751,6 +761,7 @@ export function ClassroomAssessmentsTab({
             <FormField label="Instructions">
               <textarea
                 className="viora-textarea"
+                aria-label="Instructions"
                 rows={2}
                 value={instructions}
                 onChange={(e) => setInstructions(e.target.value)}
@@ -796,6 +807,7 @@ export function ClassroomAssessmentsTab({
                     <div className="viora-row" style={{ gap: "0.5rem" }}>
                       <select
                         className="viora-select"
+                        aria-label={`Question ${idx + 1} type`}
                         value={q.question_type}
                         onChange={(e) => {
                           const nextType = e.target.value as AssessmentQuestionType;
@@ -842,6 +854,7 @@ export function ClassroomAssessmentsTab({
 
                   <textarea
                     className="viora-textarea"
+                    aria-label={`Question ${idx + 1} prompt`}
                     rows={2}
                     placeholder="Question prompt…"
                     value={q.prompt}
@@ -875,6 +888,7 @@ export function ClassroomAssessmentsTab({
                           />
                           <input
                             className="viora-input"
+                            aria-label={`Question ${idx + 1} option ${oIdx + 1}`}
                             placeholder={`Option ${oIdx + 1}`}
                             value={opt.text}
                             onChange={(e) =>
@@ -945,6 +959,7 @@ export function ClassroomAssessmentsTab({
                   ) : (
                     <textarea
                       className="viora-textarea"
+                      aria-label={`Question ${idx + 1} answer key`}
                       rows={2}
                       placeholder="Protected answer key / marking rubric (never visible to students)…"
                       value={q.answer_key}
@@ -997,13 +1012,77 @@ export function ClassroomAssessmentsTab({
                   : ""}
               </span>
               {isTeacherView && (
-                <button
-                  type="button"
-                  className="viora-btn viora-btn-sm"
-                  onClick={() => setPreviewShowKeys((v) => !v)}
-                >
-                  {previewShowKeys ? "Hide Answer Keys" : "Show Answer Keys"}
-                </button>
+                <div className="viora-row" style={{ gap: "0.4rem", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    className="viora-btn viora-btn-sm"
+                    onClick={() => setPreviewShowKeys((v) => !v)}
+                  >
+                    {previewShowKeys ? "Hide Answer Keys" : "Show Answer Keys"}
+                  </button>
+                  <button
+                    type="button"
+                    className="viora-btn viora-btn-sm"
+                    onClick={() => {
+                      const exportPaper = (includeKeys: boolean) => {
+                        const questions = previewDetail.draft_questions;
+                        const instrHtml = previewDetail.instructions
+                          ? `<p><strong>Instructions:</strong> ${escapeHtml(previewDetail.instructions)}</p>`
+                          : "";
+                        const qHtml = questions
+                          .map((q, idx) => {
+                            const optsHtml =
+                              q.options && q.options.length > 0
+                                ? `<ul>${q.options
+                                    .map(
+                                      (o) =>
+                                        `<li>${escapeHtml(o.text)}${
+                                          includeKeys && q.correct_option_id === o.option_id
+                                            ? " <strong>(Correct)</strong>"
+                                            : ""
+                                        }</li>`,
+                                    )
+                                    .join("")}</ul>`
+                                : "";
+                            const keyHtml =
+                              includeKeys && q.answer_key
+                                ? `<p><strong>Answer Key:</strong> ${renderMarkdownMathToHtml(q.answer_key)}</p>`
+                                : "";
+                            return `<div class="qa-card">
+                              <div class="qa-head"><span>Q${idx + 1}. (${escapeHtml(
+                                q.question_type.replace("_", " "),
+                              )})</span><span>${q.marks} marks</span></div>
+                              <div>${renderMarkdownMathToHtml(q.prompt)}</div>
+                              ${optsHtml}
+                              ${keyHtml}
+                            </div>`;
+                          })
+                          .join("");
+                        exportAcademicPdf({
+                          title: previewDetail.title,
+                          subtitle: includeKeys
+                            ? "Faculty Question Paper & Answer Key"
+                            : "Official Question Paper",
+                          metadata: [
+                            { label: "Type", value: previewDetail.kind === "quiz" ? "Quiz" : "Examination" },
+                            { label: "Total Marks", value: String(previewDetail.total_marks) },
+                            {
+                              label: "Duration",
+                              value: previewDetail.duration_minutes
+                                ? `${previewDetail.duration_minutes} minutes`
+                                : "Untimed",
+                            },
+                            { label: "Status", value: previewDetail.status },
+                          ],
+                          bodyHtml: `${instrHtml}${qHtml}`,
+                        });
+                      };
+                      exportPaper(previewShowKeys);
+                    }}
+                  >
+                    {previewShowKeys ? "Export Paper + Keys (PDF)" : "Export Question Paper (PDF)"}
+                  </button>
+                </div>
               )}
             </div>
 
@@ -1091,14 +1170,66 @@ export function ClassroomAssessmentsTab({
         >
           <div style={{ display: "grid", gap: "0.75rem" }}>
             <div className="viora-row" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
-              <strong>
-                Score: {studentResult.awarded_total_marks} /{" "}
-                {studentResult.max_total_marks}
-              </strong>
-              <span className="viora-field-hint">
-                Result v{studentResult.result_version} · Published{" "}
-                {new Date(studentResult.published_at).toLocaleString()}
-              </span>
+              <div>
+                <strong>
+                  Score: {studentResult.awarded_total_marks} /{" "}
+                  {studentResult.max_total_marks}
+                </strong>
+                <div className="viora-field-hint">
+                  Result v{studentResult.result_version} · Published{" "}
+                  {new Date(studentResult.published_at).toLocaleString()}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="viora-btn viora-btn-sm"
+                onClick={() => {
+                  const ovHtml = studentResult.overall_feedback
+                    ? `<p><strong>Overall Feedback:</strong> ${escapeHtml(
+                        studentResult.overall_feedback,
+                      )}</p>`
+                    : "";
+                  const qHtml = studentResult.questions
+                    .map((q, idx) => {
+                      const ansText =
+                        q.question_type === "mcq"
+                          ? q.options.find((o) => o.option_id === q.selected_option_id)
+                              ?.text ?? "No answer"
+                          : q.text_response || "No response";
+                      return `<div class="qa-card">
+                        <div class="qa-head"><span>Question ${idx + 1}</span><span>${
+                          q.awarded_marks
+                        } / ${q.max_marks} marks</span></div>
+                        <div>${renderMarkdownMathToHtml(q.prompt)}</div>
+                        <p><strong>Your Response:</strong> ${escapeHtml(ansText)}</p>
+                        ${
+                          q.feedback
+                            ? `<p><strong>Faculty Feedback:</strong> ${escapeHtml(q.feedback)}</p>`
+                            : ""
+                        }
+                      </div>`;
+                    })
+                    .join("");
+                  exportAcademicPdf({
+                    title: studentResult.title,
+                    subtitle: "Official Published Student Result",
+                    metadata: [
+                      {
+                        label: "Total Score",
+                        value: `${studentResult.awarded_total_marks} / ${studentResult.max_total_marks}`,
+                      },
+                      { label: "Result Version", value: `v${studentResult.result_version}` },
+                      {
+                        label: "Published",
+                        value: new Date(studentResult.published_at).toLocaleString(),
+                      },
+                    ],
+                    bodyHtml: `${ovHtml}${qHtml}`,
+                  });
+                }}
+              >
+                Export Result (PDF)
+              </button>
             </div>
             {studentResult.overall_feedback && (
               <p style={{ margin: 0 }}>

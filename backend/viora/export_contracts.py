@@ -38,8 +38,8 @@ def export(destination: Path) -> None:
             raise ValueError(f"Conflicting contract: {name}")
         schemas[name] = schema
     destination.parent.mkdir(parents=True, exist_ok=True)
-    destination.write_text(
-        json.dumps(spec, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    destination.write_bytes(
+        (json.dumps(spec, indent=2, sort_keys=True) + "\n").encode("utf-8")
     )
 
 

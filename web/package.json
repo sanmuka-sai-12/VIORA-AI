@@ -5,7 +5,7 @@
   "type": "module",
   "description": "VIORA-AI web and controlled animation dependency baseline; application code to be added",
   "engines": {
-    "node": ">=24.22.3 <25"
+    "node": ">=24.14.0 <25"
   },
   "scripts": {
     "dev": "vite",

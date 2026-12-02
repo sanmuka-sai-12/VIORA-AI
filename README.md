@@ -364,6 +364,24 @@ npm --prefix web test
 npm --prefix web run build
 ```
 
+### PostgreSQL Integration & E2E Acceptance
+
+Provision the dedicated disposable `viora_test` database and restricted `viora_app` role (never targets the development database `viora`):
+
+```powershell
+$env:PYTHONPATH = "backend"
+python scripts/provision_test_db.py
+$env:DATABASE_URL = "postgresql+psycopg://viora_app:ci-app-password@127.0.0.1:5432/viora_test"
+$env:VIORA_TEST_DATABASE_URL = "postgresql+psycopg://viora:change-this-local-password@127.0.0.1:5432/viora_test"
+pytest -m postgres -v
+```
+
+To run the Playwright browser acceptance script against a running backend (`127.0.0.1:8000`) and frontend (`localhost:5173`) with provisioned disposable accounts:
+
+```powershell
+node web/e2e/acceptance.mjs
+```
+
 ### API Contract Generation
 
 ```powershell

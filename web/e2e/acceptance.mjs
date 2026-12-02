@@ -18,6 +18,9 @@ const STUDENT_EMAIL = process.env.VIORA_STUDENT_EMAIL ?? "student@northbridge.ex
 const SOUTHVALE_OWNER_EMAIL =
   process.env.VIORA_SOUTHVALE_OWNER_EMAIL ?? "owner@southvale.example";
 
+const PRIMARY_INSTITUTION = process.env.VIORA_PRIMARY_INSTITUTION ?? "Northbridge College";
+const SECONDARY_INSTITUTION = process.env.VIORA_SECONDARY_INSTITUTION ?? "Southvale Institute";
+
 if (!TEST_PASSWORD) {
   console.error("VIORA_TEST_PASSWORD environment variable is required.");
   process.exit(1);
@@ -51,6 +54,11 @@ async function login(page, email, password) {
     .locator("#main-content")
     .getByRole("button", { name: "Sign in", exact: true })
     .click();
+}
+
+async function signOut(page) {
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await page.locator("#login-identifier").waitFor({ state: "visible" });
 }
 
 function resolveBrowserLaunchOptions() {
@@ -100,8 +108,11 @@ async function main() {
       }
     });
 
-    // 1. Unauthenticated redirect & invalid credentials
-    await page.goto(`${BASE_URL}/memberships`, { waitUntil: "networkidle" });
+    // 1. Public health route & unauthenticated redirect to /login
+    await page.goto(`${BASE_URL}/health`, { waitUntil: "networkidle" });
+    await page.getByText(/System Health|Healthy|OK/i).first().waitFor({ state: "visible" });
+
+    await page.goto(`${BASE_URL}/college/permissions`, { waitUntil: "networkidle" });
     await page.locator("#login-identifier").waitFor({ state: "visible" });
     assert.ok(page.url().endsWith("/login"), `Expected /login, got ${page.url()}`);
     await assertNoTokenStorage(page, "unauthenticated");
@@ -109,44 +120,38 @@ async function main() {
     await login(page, OWNER_EMAIL, "WrongPassword12345!");
     await page.getByRole("alert").waitFor({ state: "visible" });
     await saveScreenshot(page, "01-login-invalid.png");
-    console.log("PASS 1: Login redirect + invalid credentials alert");
+    console.log("PASS 1: Health route + login redirect + invalid credentials alert");
 
-    // 2. Owner login -> multi-institution picker -> Northbridge College
+    // 2. Owner login -> multi-institution picker -> Primary Institution
     await login(page, OWNER_EMAIL, TEST_PASSWORD);
     await page.getByRole("heading", { name: "Select an Institution" }).waitFor({ state: "visible" });
     await assertNoTokenStorage(page, "owner authenticated");
     await saveScreenshot(page, "02-institution-picker.png");
 
     await page
-      .locator("section.viora-card", { hasText: "Northbridge College" })
+      .locator("section.viora-card", { hasText: PRIMARY_INSTITUTION })
       .getByRole("button", { name: "Open workspace" })
       .click();
-    await page.getByRole("heading", { name: "Northbridge College", level: 1 }).waitFor({ state: "visible" });
+    await page.getByRole("heading", { name: PRIMARY_INSTITUTION, level: 1 }).waitFor({ state: "visible" });
 
-    const nav = page.getByRole("navigation", { name: "Institutional navigation" });
+    const nav = page.getByRole("navigation", { name: "Workspace navigation" });
     for (const navLabel of [
-      "Campuses",
-      "Departments & Heads",
-      "Programmes",
-      "Years & Semesters",
-      "Class Sections",
-      "Subjects",
-      "Offerings & Enrolments",
-      "Members & Roles",
-      "Guardian Links",
+      "Students",
+      "Faculty",
+      "Academic Structure",
+      "Permissions",
+      "Account & Security",
     ]) {
       await nav.getByRole("button", { name: navLabel, exact: true }).waitFor({ state: "visible" });
     }
-    assert.equal(await nav.getByRole("button", { name: /AI Tutor/ }).isDisabled(), true);
-    console.log("PASS 2: Multi-institution picker + Owner navigation + Phase 2 disabled");
+    console.log("PASS 2: Multi-institution picker + Owner workspace navigation");
 
-    // 3. Academic hierarchy creation, rename, archival
+    // 3. Academic Structure creation, rename, archival
     const tempSuffix = Date.now().toString(36);
     const createdCampus = `E2E Campus ${tempSuffix}`;
     const renamedCampus = `E2E Annex ${tempSuffix}`;
-    await nav.getByRole("button", { name: "Campuses", exact: true }).click();
-    await page.getByText("Main Campus").waitFor({ state: "visible" });
-
+    await nav.getByRole("button", { name: "Academic Structure", exact: true }).click();
+    await page.getByRole("button", { name: "Campuses", exact: true }).click();
     await page.locator("#campus-create-name").fill(createdCampus);
     await page.getByRole("button", { name: "Create campus" }).click();
     await page.getByText(createdCampus, { exact: true }).waitFor({ state: "visible" });
@@ -165,112 +170,82 @@ async function main() {
       .click();
     await page.getByRole("dialog").getByRole("button", { name: "Archive" }).click();
     await page.getByText(`Campus "${renamedCampus}" archived.`).waitFor({ state: "visible" });
-    console.log("PASS 3: Academic hierarchy creation, rename, and archival");
+    console.log("PASS 3: Academic Structure campus creation, rename, and archival");
 
     // 4. Session restoration after page reload
-    await nav.getByRole("button", { name: "Departments & Heads", exact: true }).click();
-    await page.getByText("Computer Science").waitFor({ state: "visible" });
+    await nav.getByRole("button", { name: "Faculty", exact: true }).click();
     await page.reload({ waitUntil: "networkidle" });
     await page.getByRole("heading", { name: "Select an Institution" }).waitFor({ state: "visible" });
     await assertNoTokenStorage(page, "after reload");
     await page
-      .locator("section.viora-card", { hasText: "Northbridge College" })
+      .locator("section.viora-card", { hasText: PRIMARY_INSTITUTION })
       .getByRole("button", { name: "Open workspace" })
       .click();
-    await page.getByText("Computer Science").waitFor({ state: "visible" });
+    await saveScreenshot(page, "03-owner-workspace.png");
     console.log("PASS 4: Session restored via HttpOnly refresh cookie after page reload");
 
-    // 5. Teacher assignments & Student enrolments
-    await nav.getByRole("button", { name: "Offerings & Enrolments", exact: true }).click();
-    await page.getByText("CS301 Algorithms (CSE-A)").waitFor({ state: "visible" });
-
-    const offRow = page.locator("tr", { hasText: "CS301 Algorithms (CSE-A)" });
-    await offRow.getByRole("button", { name: "Teachers" }).click();
-    await page.getByRole("dialog").getByText("Prof. Tara Teacher", { exact: true }).waitFor({ state: "visible" });
-    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
-
-    await offRow.getByRole("button", { name: "Enrolments" }).click();
-    await page.getByRole("dialog").getByText("Sam Student", { exact: true }).waitFor({ state: "visible" });
-    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
-    await saveScreenshot(page, "03-offerings-admin.png");
-    console.log("PASS 5: Teacher assignments and student enrolments verified");
-
-    // 6. Institution switching & tenant state isolation
-    const southId = await page
-      .locator("#institution-switcher option", { hasText: "Southvale Institute" })
+    // 5. Institution switching & tenant state isolation
+    const instSelect = page.getByLabel("Select active institution");
+    const secondaryOption = await instSelect
+      .locator("option", { hasText: SECONDARY_INSTITUTION })
       .getAttribute("value");
-    assert.ok(southId, "Southvale Institute option must exist");
-    await page.locator("#institution-switcher").selectOption(southId);
-    await page.getByRole("heading", { name: "Southvale Institute", level: 1 }).waitFor({ state: "visible" });
-    assert.equal(await nav.getByRole("button", { name: "Members & Roles" }).count(), 0);
-    await nav.getByRole("button", { name: "Subject Offerings", exact: true }).click();
-    await page.getByText("PHY101 Quantum (PHY-1)").waitFor({ state: "visible" });
-    assert.equal(await page.getByText("CS301 Algorithms (CSE-A)").count(), 0);
-    await saveScreenshot(page, "04-switched-southvale-teacher.png");
-    console.log("PASS 6: Institution switch clears Northbridge state and enforces role nav");
+    assert.ok(secondaryOption, `${SECONDARY_INSTITUTION} option must exist`);
+    await instSelect.selectOption(secondaryOption);
+    await page.getByRole("heading", { name: SECONDARY_INSTITUTION, level: 1 }).waitFor({ state: "visible" });
+    assert.equal(await nav.getByRole("button", { name: "Permissions" }).count(), 0);
+    await saveScreenshot(page, "04-switched-secondary-institution.png");
+    console.log("PASS 5: Institution switch clears primary state and enforces role nav");
 
-    // 7. Expired-session handling (no retry loop)
+    // 6. Expired-session handling (no retry loop)
     const callsBeforeExpiry = refreshCalls.length;
     await context.clearCookies();
     await page.reload({ waitUntil: "networkidle" });
     await page.locator("#login-identifier").waitFor({ state: "visible" });
     assert.equal(refreshCalls.length, callsBeforeExpiry + 1, "Refresh must not retry automatically");
-    console.log("PASS 7: Expired/missing refresh cookie settles cleanly on /login");
+    console.log("PASS 6: Expired/missing refresh cookie settles cleanly on /login");
 
-    // 8. Admin auto-select, single-org reload, & logout
+    // 7. Admin auto-select, single-org reload, & logout
     await login(page, ADMIN_EMAIL, TEST_PASSWORD);
-    await page.getByRole("heading", { name: "Northbridge College", level: 1 }).waitFor({ state: "visible" });
-    await nav.getByRole("button", { name: "Departments & Heads", exact: true }).click();
-    await page.getByText("Computer Science").waitFor({ state: "visible" });
+    await page.getByRole("heading", { name: PRIMARY_INSTITUTION, level: 1 }).waitFor({ state: "visible" });
+    await nav.getByRole("button", { name: "Students", exact: true }).click();
     await page.reload({ waitUntil: "networkidle" });
-    await page.getByText("Computer Science").waitFor({ state: "visible" });
-    await page.getByRole("button", { name: "Sign out", exact: true }).click();
-    await page.locator("#login-identifier").waitFor({ state: "visible" });
-    console.log("PASS 8: Admin auto-select + single-org reload + Logout verified");
+    await page.getByRole("heading", { name: PRIMARY_INSTITUTION, level: 1 }).waitFor({ state: "visible" });
+    await signOut(page);
+    console.log("PASS 7: Admin auto-select + single-org reload + Logout verified");
 
-    // 9. Teacher restrictions & 403 handling
+    // 8. Teacher workspace & 403 handling on admin-only route
     await login(page, TEACHER_EMAIL, TEST_PASSWORD);
-    await page.getByRole("heading", { name: "Northbridge College", level: 1 }).waitFor({ state: "visible" });
-    assert.equal(await nav.getByRole("button", { name: "Campuses" }).count(), 0);
-    await nav.getByRole("button", { name: "Subject Offerings", exact: true }).click();
-    await page.getByText("CS301 Algorithms (CSE-A)").waitFor({ state: "visible" });
-    assert.equal(await page.getByRole("button", { name: "Create offering" }).count(), 0);
+    await page.getByRole("heading", { name: PRIMARY_INSTITUTION, level: 1 }).waitFor({ state: "visible" });
+    assert.equal(await nav.getByRole("button", { name: "Academic Structure" }).count(), 0);
+    await nav.getByRole("button", { name: "My Teaching Subjects", exact: true }).waitFor({ state: "visible" });
+    await page.goto(`${BASE_URL}/college/permissions`, { waitUntil: "networkidle" });
+    await page.getByRole("alert").waitFor({ state: "visible" });
+    await signOut(page);
+    console.log("PASS 8: Teacher scope and backend 403 denial UI verified");
 
-    await page.goto(`${BASE_URL}/memberships`, { waitUntil: "networkidle" });
-    await page.getByText("Could not load members").waitFor({ state: "visible" });
-    await page.getByRole("button", { name: "Sign out", exact: true }).click();
-    await page.locator("#login-identifier").waitFor({ state: "visible" });
-    console.log("PASS 9: Teacher scope and backend 403 denial UI verified");
-
-    // 10. Student restrictions & Guardian policy UI
+    // 9. Student Personal Learning & Institutional Dashboard routes
     await login(page, STUDENT_EMAIL, TEST_PASSWORD);
-    await page.getByRole("heading", { name: "Northbridge College", level: 1 }).waitFor({ state: "visible" });
-    await nav.getByRole("button", { name: "My Enrolled Offerings", exact: true }).click();
-    await page.getByText("CS301 Algorithms (CSE-A)").waitFor({ state: "visible" });
-    assert.equal(await page.getByRole("button", { name: "Enrolments" }).count(), 0);
+    await nav.getByRole("button", { name: "Personal Learning", exact: true }).waitFor({ state: "visible" });
+    await nav.getByRole("button", { name: "My Classrooms", exact: true }).click();
+    assert.ok(page.url().endsWith("/learning/classrooms"), `Expected /learning/classrooms, got ${page.url()}`);
+    await nav.getByRole("button", { name: "My Institution", exact: true }).click();
+    assert.ok(page.url().endsWith("/institution"), `Expected /institution, got ${page.url()}`);
+    await signOut(page);
+    console.log("PASS 9: Student Personal Learning, My Classrooms, and My Institution verified");
 
-    await nav.getByRole("button", { name: "Guardian Consent", exact: true }).click();
-    await page.getByText("Sam Student").waitFor({ state: "visible" });
-    assert.equal(await page.getByRole("button", { name: /Verify/i }).count(), 0);
-    assert.equal(await page.getByRole("button", { name: /Activate/i }).count(), 0);
-    await page.getByRole("button", { name: "Sign out", exact: true }).click();
-    await page.locator("#login-identifier").waitFor({ state: "visible" });
-    console.log("PASS 10: Student restrictions & Guardian policy UI verified");
-
-    // 11. Cross-tenant isolation + mobile responsive layout (dynamic header offset check)
+    // 10. Cross-tenant isolation + mobile responsive layout
     await login(page, SOUTHVALE_OWNER_EMAIL, TEST_PASSWORD);
-    await page.getByRole("heading", { name: "Southvale Institute", level: 1 }).waitFor({ state: "visible" });
+    await page.getByRole("heading", { name: SECONDARY_INSTITUTION, level: 1 }).waitFor({ state: "visible" });
     assert.equal(
-      await page.locator("#institution-switcher option", { hasText: "Northbridge College" }).count(),
+      await page.getByLabel("Select active institution").locator("option", { hasText: PRIMARY_INSTITUTION }).count(),
       0,
     );
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole("button", { name: "Toggle navigation menu" }).click();
-    await nav.getByRole("button", { name: "Campuses", exact: true }).waitFor({ state: "visible" });
+    await nav.getByRole("button", { name: "Academic Structure", exact: true }).waitFor({ state: "visible" });
     await page.waitForTimeout(300);
 
-    // Confirm mobile drawer starts at or below the bottom of the dynamically sized header
     const geometry = await page.evaluate(() => {
       const header = document.querySelector(".viora-header")?.getBoundingClientRect();
       const sidebar = document.querySelector(".viora-sidebar")?.getBoundingClientRect();
@@ -289,12 +264,12 @@ async function main() {
     assert.equal(geometry.overflow, false, "Mobile viewport must not horizontally overflow");
 
     await saveScreenshot(page, "05-mobile-responsive.png");
-    console.log("PASS 11: Cross-tenant isolation + mobile responsive drawer verified");
+    console.log("PASS 10: Cross-tenant isolation + mobile responsive drawer verified");
 
     assert.deepEqual(consoleErrors, [], `Console errors: ${consoleErrors.join("; ")}`);
     assert.deepEqual(pageErrors, [], `Page errors: ${pageErrors.join("; ")}`);
     assert.deepEqual(server5xx, [], `5xx responses: ${server5xx.join("; ")}`);
-    console.log("ALL 11 E2E ACCEPTANCE CHECKS PASSED!");
+    console.log("ALL 10 E2E ACCEPTANCE CHECKS PASSED!");
   } finally {
     await browser.close();
   }

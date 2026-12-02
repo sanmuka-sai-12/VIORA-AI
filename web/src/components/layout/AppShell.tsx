@@ -76,6 +76,7 @@ export function AppShell({
     ? defaultRouteForRoles(
         selectedInstitution?.roles ?? [],
         selectedInstitution !== null,
+        responsibilities,
       )
     : "login";
 
@@ -193,7 +194,7 @@ export function AppShell({
                 Sign out
               </button>
             </>
-          ) : (
+          ) : currentRoute !== "login" ? (
             <div className="viora-row">
               <button
                 type="button"
@@ -203,7 +204,7 @@ export function AppShell({
                 Sign in
               </button>
             </div>
-          )}
+          ) : null}
         </div>
       </header>
 

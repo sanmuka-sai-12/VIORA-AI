@@ -316,13 +316,19 @@ textarea:focus-visible {
 .viora-grid-2 {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 1rem;
+  gap: 1rem 1.15rem;
 }
 
 .viora-grid-3 {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 1rem 1.15rem;
+}
+
+.viora-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 1rem 1.15rem;
 }
 
 .viora-table-wrap {
@@ -2008,5 +2014,74 @@ textarea:focus-visible {
   .viora-starter-grid,
   .viora-continue-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .viora-grid-2,
+  .viora-grid-3,
+  .viora-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .viora-card-header .viora-input,
+  .viora-card-header .viora-select-inline {
+    width: 100% !important;
+    min-width: 0;
+  }
+
+  .viora-table thead {
+    display: none;
+  }
+
+  .viora-table,
+  .viora-table tbody,
+  .viora-table tr,
+  .viora-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .viora-table tbody tr {
+    padding: 0.75rem 0.85rem;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .viora-table tbody tr:last-child {
+    border-bottom: none;
+  }
+
+  .viora-table td {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.35rem 0;
+    border-bottom: none;
+    text-align: right;
+  }
+
+  .viora-table td[data-label]::before {
+    content: attr(data-label);
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--color-text-muted);
+    text-align: left;
+    flex-shrink: 0;
+  }
+
+  .viora-table td[data-label="Actions"] {
+    flex-direction: column;
+    align-items: stretch;
+    text-align: left;
+    padding-top: 0.55rem;
+    margin-top: 0.35rem;
+    border-top: 1px dashed var(--color-border);
+  }
+
+  .viora-table td[data-label="Actions"] .viora-btn {
+    min-height: 36px;
   }
 }

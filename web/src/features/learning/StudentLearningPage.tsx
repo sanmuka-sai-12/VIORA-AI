@@ -1049,6 +1049,7 @@ export function StudentLearningPage({
       >
         <input
           className="viora-input"
+          aria-label="Note title"
           type="text"
           placeholder="Title (optional, e.g. Integration Notes)"
           value={noteTitle}
@@ -1057,6 +1058,7 @@ export function StudentLearningPage({
         />
         <textarea
           className="viora-textarea"
+          aria-label="Note content"
           rows={3}
           placeholder="Paste notes, definitions, problem statements, or excerpts..."
           value={noteContent}
@@ -1088,6 +1090,7 @@ export function StudentLearningPage({
       <input
         ref={fileInputRef}
         type="file"
+        aria-label="Upload study material"
         accept=".pdf,.txt,.md,.csv,.png,.jpg,.jpeg,.webp,application/pdf,text/plain,image/png,image/jpeg,image/webp"
         style={{ display: "none" }}
         onChange={(e) => void handleFileSelected(e)}
@@ -1203,6 +1206,7 @@ export function StudentLearningPage({
                       >
                         <input
                           className="viora-input"
+                          aria-label="Rename session title"
                           style={{ padding: "0.25rem 0.45rem", fontSize: "0.8rem" }}
                           value={renameDraft}
                           onChange={(e) => setRenameDraft(e.target.value)}
@@ -1767,6 +1771,7 @@ export function StudentLearningPage({
                 <textarea
                   ref={composerRef}
                   className="viora-composer-textarea"
+                  aria-label="Ask anything you want to learn"
                   placeholder="Ask anything you want to learn..."
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
@@ -2146,6 +2151,7 @@ export function StudentLearningPage({
                   <textarea
                     ref={composerRef}
                     className="viora-composer-textarea"
+                    aria-label="Ask a follow-up question"
                     placeholder="Ask a follow-up question..."
                     value={prompt}
                     onChange={(e) => setPrompt(e.target.value)}
@@ -2220,6 +2226,7 @@ export function StudentLearningPage({
                   <div style={{ display: "grid", gap: "0.45rem" }}>
                     <input
                       className="viora-input"
+                      aria-label="Study studio focus topic"
                       type="text"
                       style={{ fontSize: "0.8rem", padding: "0.4rem 0.6rem" }}
                       placeholder="Optional focus topic..."

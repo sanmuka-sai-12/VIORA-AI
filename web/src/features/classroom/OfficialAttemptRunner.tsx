@@ -431,6 +431,7 @@ export function OfficialAttemptRunner({
             ) : (
               <textarea
                 className="viora-textarea"
+                aria-label={`Response for question ${activeQ.order_index + 1}`}
                 rows={activeQ.question_type === "descriptive" ? 6 : 3}
                 disabled={!isEditable}
                 placeholder="Type your response here…"

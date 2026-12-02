@@ -382,6 +382,7 @@ export function AssessmentEvaluationPanel({
                         <FormField label={`Awarded Marks (0 - ${q.max_marks})`}>
                           <input
                             className="viora-input"
+                            aria-label={`Awarded Marks (0 - ${q.max_marks})`}
                             type="number"
                             step="0.5"
                             min={0}
@@ -404,6 +405,7 @@ export function AssessmentEvaluationPanel({
                     <FormField label="Question Feedback (optional)">
                       <input
                         className="viora-input"
+                        aria-label={`Feedback for question ${q.order_index + 1}`}
                         value={draft.feedback}
                         onChange={(e) =>
                           setMarksDraft((prev) => ({
@@ -424,6 +426,7 @@ export function AssessmentEvaluationPanel({
             <FormField label="Overall Feedback">
               <textarea
                 className="viora-textarea"
+                aria-label="Overall Feedback"
                 rows={2}
                 value={overallFeedback}
                 onChange={(e) => setOverallFeedback(e.target.value)}
@@ -434,6 +437,7 @@ export function AssessmentEvaluationPanel({
               <FormField label="Correction Reason (required if marks change post-publication)">
                 <input
                   className="viora-input"
+                  aria-label="Correction Reason"
                   value={correctionReason}
                   onChange={(e) => setCorrectionReason(e.target.value)}
                   placeholder="Reason for post-publication mark adjustment…"
@@ -481,6 +485,7 @@ export function AssessmentEvaluationPanel({
               <FormField label="Correction Reason">
                 <input
                   className="viora-input"
+                  aria-label="Publish Correction Reason"
                   value={publishReason}
                   onChange={(e) => setPublishReason(e.target.value)}
                   placeholder="Describe why results are being republished…"

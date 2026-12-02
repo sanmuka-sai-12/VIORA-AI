@@ -197,15 +197,22 @@ export function DataTable<T>({
             ))}
           </tr>
         </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={rowKey(row)}>
-              {columns.map((col) => (
-                <td key={col.key}>{col.render(row)}</td>
+            <tbody>
+              {rows.map((row) => (
+                <tr key={rowKey(row)}>
+                  {columns.map((col) => (
+                    <td
+                      key={col.key}
+                      data-label={
+                        typeof col.header === "string" ? col.header : undefined
+                      }
+                    >
+                      {col.render(row)}
+                    </td>
+                  ))}
+                </tr>
               ))}
-            </tr>
-          ))}
-        </tbody>
+            </tbody>
       </table>
     </div>
   );

@@ -710,6 +710,7 @@ export function ClassroomAssessmentsTab({
               <FormField label="Assessment Type">
                 <select
                   className="viora-select"
+                  aria-label="Assessment Type"
                   value={kind}
                   onChange={(e) => setKind(e.target.value as AssessmentKind)}
                 >
@@ -720,6 +721,7 @@ export function ClassroomAssessmentsTab({
               <FormField label="Title">
                 <input
                   className="viora-input"
+                  aria-label="Assessment Title"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="e.g., Midterm Examination"
@@ -728,6 +730,7 @@ export function ClassroomAssessmentsTab({
               <FormField label="Duration (minutes)">
                 <input
                   className="viora-input"
+                  aria-label="Duration (minutes)"
                   type="number"
                   min={1}
                   max={600}
@@ -738,6 +741,7 @@ export function ClassroomAssessmentsTab({
               <FormField label="Available From">
                 <input
                   className="viora-input"
+                  aria-label="Available From"
                   type="datetime-local"
                   value={availableFrom}
                   onChange={(e) => setAvailableFrom(e.target.value)}
@@ -746,6 +750,7 @@ export function ClassroomAssessmentsTab({
               <FormField label="Available Until">
                 <input
                   className="viora-input"
+                  aria-label="Available Until"
                   type="datetime-local"
                   value={availableUntil}
                   onChange={(e) => setAvailableUntil(e.target.value)}
@@ -756,6 +761,7 @@ export function ClassroomAssessmentsTab({
             <FormField label="Instructions">
               <textarea
                 className="viora-textarea"
+                aria-label="Instructions"
                 rows={2}
                 value={instructions}
                 onChange={(e) => setInstructions(e.target.value)}
@@ -801,6 +807,7 @@ export function ClassroomAssessmentsTab({
                     <div className="viora-row" style={{ gap: "0.5rem" }}>
                       <select
                         className="viora-select"
+                        aria-label={`Question ${idx + 1} type`}
                         value={q.question_type}
                         onChange={(e) => {
                           const nextType = e.target.value as AssessmentQuestionType;
@@ -847,6 +854,7 @@ export function ClassroomAssessmentsTab({
 
                   <textarea
                     className="viora-textarea"
+                    aria-label={`Question ${idx + 1} prompt`}
                     rows={2}
                     placeholder="Question prompt…"
                     value={q.prompt}
@@ -880,6 +888,7 @@ export function ClassroomAssessmentsTab({
                           />
                           <input
                             className="viora-input"
+                            aria-label={`Question ${idx + 1} option ${oIdx + 1}`}
                             placeholder={`Option ${oIdx + 1}`}
                             value={opt.text}
                             onChange={(e) =>
@@ -950,6 +959,7 @@ export function ClassroomAssessmentsTab({
                   ) : (
                     <textarea
                       className="viora-textarea"
+                      aria-label={`Question ${idx + 1} answer key`}
                       rows={2}
                       placeholder="Protected answer key / marking rubric (never visible to students)…"
                       value={q.answer_key}

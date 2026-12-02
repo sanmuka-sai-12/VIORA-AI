@@ -103,6 +103,39 @@ export function defaultRouteForRoles(
 }
 
 /**
+ * Redirects away from responsibility-gated teaching routes when loaded responsibilities
+ * show the user holds no assigned homeroom or teaching offerings.
+ */
+export function resolveRouteForResponsibilities(
+  route: AppRouteId,
+  roles: readonly string[],
+  hasSelectedInstitution: boolean,
+  responsibilities?: AssignedResponsibilitiesFlags,
+): AppRouteId {
+  if (!hasSelectedInstitution || !responsibilities) {
+    return route;
+  }
+  const flags = deriveRoleFlags(roles);
+  if (
+    route === "teacher-class" &&
+    !flags.isAdmin &&
+    flags.isClassCoordinator &&
+    !responsibilities.hasHomeroom
+  ) {
+    return defaultRouteForRoles(roles, hasSelectedInstitution, responsibilities);
+  }
+  if (
+    route === "teacher-subjects" &&
+    !flags.isAdmin &&
+    flags.isSubjectTeacher &&
+    !responsibilities.hasTeachingSubjects
+  ) {
+    return defaultRouteForRoles(roles, hasSelectedInstitution, responsibilities);
+  }
+  return route;
+}
+
+/**
  * Computes role-specific navigation items from institution discovery roles.
  * Returned roles are navigation hints only; backend policy and RLS remain authoritative.
  */

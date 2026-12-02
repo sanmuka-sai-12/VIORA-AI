@@ -33,6 +33,7 @@ import { TeacherSubjectsPage } from "./features/teaching/TeacherSubjectsPage";
 import {
   defaultRouteForRoles,
   deriveRoleFlags,
+  resolveRouteForResponsibilities,
   type AssignedResponsibilitiesFlags,
 } from "./tenant/navigation";
 import { TenantProvider, useTenant } from "./tenant/TenantContext";
@@ -87,12 +88,12 @@ function PortalRouter() {
     selectedRoles.includes("subject_teacher");
 
   useEffect(() => {
+    setResponsibilities(undefined);
     if (
       auth.status !== "authenticated" ||
       !selectedTenantId ||
       !mayHaveTeachingResponsibilities
     ) {
-      setResponsibilities(undefined);
       return;
     }
     let cancelled = false;
@@ -109,6 +110,11 @@ function PortalRouter() {
             hasHomeroom: res.data.homeroom_sections.length > 0,
             hasTeachingSubjects: res.data.teaching_offerings.length > 0,
           });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setResponsibilities(undefined);
         }
       });
     return () => {
@@ -139,9 +145,16 @@ function PortalRouter() {
     responsibilities,
   );
 
+  const effectiveRequestedRoute = resolveRouteForResponsibilities(
+    requestedRoute,
+    selectedRoles,
+    tenant.selectedInstitution !== null,
+    responsibilities,
+  );
+
   const decision = evaluateRouteAccess({
     authStatus: auth.status,
-    requestedRoute,
+    requestedRoute: effectiveRequestedRoute,
     hasSelectedInstitution: tenant.selectedInstitution !== null,
     tenantStatus: tenant.status,
     defaultRoute,
@@ -166,6 +179,8 @@ function PortalRouter() {
 
   const handleLogout = async () => {
     setAuthBusy(true);
+    setResponsibilities(undefined);
+    setSelectedClassroomId(undefined);
     clearAllLearningSessionHints();
     tenantController.clear();
     await authController.logout();
@@ -221,6 +236,8 @@ function PortalRouter() {
 
   const handleSelectInstitution = (tenantId: string) => {
     const inst = tenant.institutions.find((item) => item.tenant_id === tenantId);
+    setResponsibilities(undefined);
+    setSelectedClassroomId(undefined);
     if (tenantController.selectInstitution(tenantId)) {
       navigate(defaultRouteForRoles(inst?.roles ?? [], true));
     }

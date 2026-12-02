@@ -19,6 +19,7 @@ from ..http import failure
 from ..security import AccessError
 from .auth import AuthFailure, AuthService, TokenPair
 from .models import User
+from .providers import AuthProviderUnavailable
 from .rate_limit import PostgresRateLimiter, RateLimiter, client_bucket_key
 from .schemas import AccountStatus, IdentityAttributeKind
 
@@ -289,6 +290,10 @@ def build_auth_router(
             )
         except AuthFailure:
             return _auth_failure(request, config, clear_cookie=True)
+        except AuthProviderUnavailable:
+            raise AccessError(
+                503, "auth_unavailable", "Authentication provider unavailable"
+            ) from None
         return _token_response(config, pair)
 
     @router.post(

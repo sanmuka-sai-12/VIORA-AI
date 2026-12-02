@@ -22,6 +22,13 @@ from .models import (
 from .schemas import AccountStatus, IdentityAttributeKind
 
 
+class AuthProviderUnavailable(Exception):
+    """Raised when an external authentication provider cannot be reached or is malformed."""
+
+    def __init__(self, message: str = "Authentication provider unavailable") -> None:
+        super().__init__(message)
+
+
 class AuthProvider(Protocol):
     def authenticate(
         self,

@@ -13,6 +13,7 @@ from .discovery import discover_memberships
 from .membership_router import build_membership_router
 from .models import MembershipRecord, RoleGrant, User, VerifiedIdentityAttribute
 from .ports import IdentityDirectory, InstitutionStatusReader
+from .providers import AuthProvider
 from .provision import provision_account
 from .repository import SqlIdentityDirectory as _SqlIdentityDirectory
 from .router import AuthenticatedUser, TokenResponse, build_auth_router
@@ -27,6 +28,7 @@ from .schemas import (
     MemberSummary,
     UserSummary,
 )
+from .supabase import build_supabase_provider
 
 __all__ = [
     "AccountStatus",
@@ -70,7 +72,14 @@ def build_auth_service(db: Database, settings: Settings) -> AuthService:
     """Compose one AuthService per application, rejecting missing auth settings."""
     if settings.auth is None:
         raise ValueError("AUTH_SIGNING_KEY is required to compose AuthService")
-    return AuthService(db.sessions, settings.auth)
+    provider: AuthProvider | None = None
+    if settings.auth.provider == "supabase":
+        if settings.auth.supabase is None:
+            raise ValueError(
+                "Supabase authentication settings are required when provider is 'supabase'"
+            )
+        provider = build_supabase_provider(settings.auth.supabase)
+    return AuthService(db.sessions, settings.auth, provider=provider)
 
 
 def auth_router(

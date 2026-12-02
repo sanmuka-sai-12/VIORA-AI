@@ -247,3 +247,18 @@ container `viora-auth2a-postgres` is removed after verification; the existing
 application database/container is untouched. No push, merge or deployment.
 
 VERDICT: PASS
+
+---
+
+## AUTH-2B — Supabase authentication adapter
+
+- Implemented `SupabaseAuthSettings` and explicit `AuthSettings.provider` (`"local"` | `"supabase"`) configuration in `backend/viora/config.py`, requiring HTTPS in production and rejecting mismatched or incomplete provider settings.
+- Implemented `BoundedJwksCache`, `SupabaseJwtVerifier`, `SupabaseIdentityVerifier`, and `build_supabase_provider` in `backend/viora/identity/supabase.py`:
+  - Credential verification via Supabase `/auth/v1/token?grant_type=password` with `follow_redirects=False`, bounded response size, and fail-closed `AuthProviderUnavailable` on provider outages (mapped to HTTP `503 auth_unavailable` in `backend/viora/identity/router.py` without credential/token leakage).
+  - Strict asymmetric JWT validation (`ES256`/`RS256` only, `kid` required, `iss`/`aud`/`sub`/`iat`/`exp` enforced with `strict_aud=True`).
+  - Thread-safe, TTL- and key-count-bounded JWKS caching with cooldown-guarded key rotation.
+- Wired `build_auth_service` in `backend/viora/identity/public.py` to compose `ExternalAuthProvider` when `provider == "supabase"`, preserving VIORA-issued sessions, `external_identities` mappings, immediate revocation, tenant isolation, and H2 consent with no automatic credential fallback.
+- Verification:
+  - `ruff check` and `ruff format` pass on all changed files.
+  - Mocked HTTP/JWKS regressions (`test_supabase_adapter.py`) and disposable PostgreSQL 17.12 workflow tests (`test_supabase_auth_postgres.py`) passed (`11 passed in 17.52s`); combined affected auth/H2/provider suite (`test_supabase_adapter.py`, `test_supabase_auth_postgres.py`, `test_auth_providers_postgres.py`, `test_h2_identity_security_postgres.py`, `test_h2_identity_security.py`) passed (`44 passed in 44.61s`).
+  - Disposable container `viora-auth2b-postgres` removed after verification; no hosted provisioning, credential migration, SMTP, or frontend changes.

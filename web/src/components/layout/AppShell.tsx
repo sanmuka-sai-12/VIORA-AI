@@ -61,10 +61,10 @@ export function AppShell({
 
   const navItems = authenticated
     ? buildNavigationItems(
-        selectedInstitution?.roles ?? [],
-        selectedInstitution !== null,
-        responsibilities,
-      )
+      selectedInstitution?.roles ?? [],
+      selectedInstitution !== null,
+      responsibilities,
+    )
     : [];
 
   const handleNavClick = (route: AppRouteId) => {
@@ -74,10 +74,10 @@ export function AppShell({
 
   const brandTargetRoute: AppRouteId = authenticated
     ? defaultRouteForRoles(
-        selectedInstitution?.roles ?? [],
-        selectedInstitution !== null,
-        responsibilities,
-      )
+      selectedInstitution?.roles ?? [],
+      selectedInstitution !== null,
+      responsibilities,
+    )
     : "login";
 
   const renderRoleBadges = () => {

@@ -32,6 +32,7 @@ export function ErrorState({
 }) {
   return (
     <div
+      role="alert"
       style={{
         padding: "2rem",
         background: "var(--color-bg-surface)",
@@ -70,6 +71,7 @@ export function EmptyState({
 }) {
   return (
     <div
+      role="alert"
       style={{
         padding: "3rem 1.5rem",
         background: "var(--color-bg-surface)",

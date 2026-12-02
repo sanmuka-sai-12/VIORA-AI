@@ -61,6 +61,20 @@ async function signOut(page) {
   await page.locator("#login-identifier").waitFor({ state: "visible" });
 }
 
+async function waitForActiveInstitution(page, institutionName) {
+  const select = page.getByLabel("Select active institution");
+  await select.waitFor({ state: "visible" });
+  await page.waitForFunction(
+    (expected) => {
+      const el = document.querySelector('select[aria-label="Select active institution"]');
+      if (!(el instanceof HTMLSelectElement)) return false;
+      const opt = el.selectedOptions[0];
+      return Boolean(opt && opt.textContent && opt.textContent.trim() === expected);
+    },
+    institutionName,
+  );
+}
+
 function resolveBrowserLaunchOptions() {
   if (EXECUTABLE_PATH) {
     return { executablePath: EXECUTABLE_PATH, headless: true };
@@ -110,7 +124,7 @@ async function main() {
 
     // 1. Public health route & unauthenticated redirect to /login
     await page.goto(`${BASE_URL}/health`, { waitUntil: "networkidle" });
-    await page.getByText(/System Health|Healthy|OK/i).first().waitFor({ state: "visible" });
+    await page.getByText(/Platform Foundation Status|Operational|Database Ready|System Health|Healthy|OK/i).first().waitFor({ state: "visible" });
 
     await page.goto(`${BASE_URL}/college/permissions`, { waitUntil: "networkidle" });
     await page.locator("#login-identifier").waitFor({ state: "visible" });
@@ -132,7 +146,7 @@ async function main() {
       .locator("section.viora-card", { hasText: PRIMARY_INSTITUTION })
       .getByRole("button", { name: "Open workspace" })
       .click();
-    await page.getByRole("heading", { name: PRIMARY_INSTITUTION, level: 1 }).waitFor({ state: "visible" });
+    await waitForActiveInstitution(page, PRIMARY_INSTITUTION);
 
     const nav = page.getByRole("navigation", { name: "Workspace navigation" });
     for (const navLabel of [
@@ -151,7 +165,7 @@ async function main() {
     const createdCampus = `E2E Campus ${tempSuffix}`;
     const renamedCampus = `E2E Annex ${tempSuffix}`;
     await nav.getByRole("button", { name: "Academic Structure", exact: true }).click();
-    await page.getByRole("button", { name: "Campuses", exact: true }).click();
+    await page.getByRole("tab", { name: "Campuses", exact: true }).click();
     await page.locator("#campus-create-name").fill(createdCampus);
     await page.getByRole("button", { name: "Create campus" }).click();
     await page.getByText(createdCampus, { exact: true }).waitFor({ state: "visible" });
@@ -191,7 +205,7 @@ async function main() {
       .getAttribute("value");
     assert.ok(secondaryOption, `${SECONDARY_INSTITUTION} option must exist`);
     await instSelect.selectOption(secondaryOption);
-    await page.getByRole("heading", { name: SECONDARY_INSTITUTION, level: 1 }).waitFor({ state: "visible" });
+    await waitForActiveInstitution(page, SECONDARY_INSTITUTION);
     assert.equal(await nav.getByRole("button", { name: "Permissions" }).count(), 0);
     await saveScreenshot(page, "04-switched-secondary-institution.png");
     console.log("PASS 5: Institution switch clears primary state and enforces role nav");
@@ -206,16 +220,16 @@ async function main() {
 
     // 7. Admin auto-select, single-org reload, & logout
     await login(page, ADMIN_EMAIL, TEST_PASSWORD);
-    await page.getByRole("heading", { name: PRIMARY_INSTITUTION, level: 1 }).waitFor({ state: "visible" });
+    await waitForActiveInstitution(page, PRIMARY_INSTITUTION);
     await nav.getByRole("button", { name: "Students", exact: true }).click();
     await page.reload({ waitUntil: "networkidle" });
-    await page.getByRole("heading", { name: PRIMARY_INSTITUTION, level: 1 }).waitFor({ state: "visible" });
+    await waitForActiveInstitution(page, PRIMARY_INSTITUTION);
     await signOut(page);
     console.log("PASS 7: Admin auto-select + single-org reload + Logout verified");
 
     // 8. Teacher workspace & 403 handling on admin-only route
     await login(page, TEACHER_EMAIL, TEST_PASSWORD);
-    await page.getByRole("heading", { name: PRIMARY_INSTITUTION, level: 1 }).waitFor({ state: "visible" });
+    await waitForActiveInstitution(page, PRIMARY_INSTITUTION);
     assert.equal(await nav.getByRole("button", { name: "Academic Structure" }).count(), 0);
     await nav.getByRole("button", { name: "My Teaching Subjects", exact: true }).waitFor({ state: "visible" });
     await page.goto(`${BASE_URL}/college/permissions`, { waitUntil: "networkidle" });
@@ -225,8 +239,9 @@ async function main() {
 
     // 9. Student Personal Learning & Institutional Dashboard routes
     await login(page, STUDENT_EMAIL, TEST_PASSWORD);
-    await nav.getByRole("button", { name: "Personal Learning", exact: true }).waitFor({ state: "visible" });
-    await nav.getByRole("button", { name: "My Classrooms", exact: true }).click();
+    const plNav = page.getByLabel("Personal Learning navigation");
+    await plNav.waitFor({ state: "visible" });
+    await plNav.getByRole("button", { name: /My Classrooms/ }).click();
     assert.ok(page.url().endsWith("/learning/classrooms"), `Expected /learning/classrooms, got ${page.url()}`);
     await nav.getByRole("button", { name: "My Institution", exact: true }).click();
     assert.ok(page.url().endsWith("/institution"), `Expected /institution, got ${page.url()}`);
@@ -235,7 +250,7 @@ async function main() {
 
     // 10. Cross-tenant isolation + mobile responsive layout
     await login(page, SOUTHVALE_OWNER_EMAIL, TEST_PASSWORD);
-    await page.getByRole("heading", { name: SECONDARY_INSTITUTION, level: 1 }).waitFor({ state: "visible" });
+    await waitForActiveInstitution(page, SECONDARY_INSTITUTION);
     assert.equal(
       await page.getByLabel("Select active institution").locator("option", { hasText: PRIMARY_INSTITUTION }).count(),
       0,

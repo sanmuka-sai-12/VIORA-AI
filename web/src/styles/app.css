@@ -58,11 +58,9 @@
   width: 2rem;
   height: 2rem;
   border-radius: var(--radius-sm);
-  background: linear-gradient(
-    135deg,
-    var(--color-brand-primary),
-    var(--color-brand-secondary)
-  );
+  background: linear-gradient(135deg,
+      var(--color-brand-primary),
+      var(--color-brand-secondary));
   color: #ffffff;
   font-weight: 700;
   font-size: 0.95rem;
@@ -827,10 +825,14 @@ textarea:focus-visible {
 }
 
 @keyframes viora-pulse {
-  0%, 80%, 100% {
+
+  0%,
+  80%,
+  100% {
     opacity: 0.28;
     transform: scale(0.85);
   }
+
   40% {
     opacity: 1;
     transform: scale(1.1);
@@ -1960,12 +1962,29 @@ textarea:focus-visible {
   transform: translateY(-1px);
 }
 
-.viora-tool-notes { background: #eff4ff; }
-.viora-tool-insights { background: #ecfdf5; }
-.viora-tool-mindmap { background: #f3e8ff; }
-.viora-tool-flashcards { background: #fefce8; }
-.viora-tool-quiz { background: #e0f2fe; }
-.viora-tool-exam { background: #fdf2f8; }
+.viora-tool-notes {
+  background: #eff4ff;
+}
+
+.viora-tool-insights {
+  background: #ecfdf5;
+}
+
+.viora-tool-mindmap {
+  background: #f3e8ff;
+}
+
+.viora-tool-flashcards {
+  background: #fefce8;
+}
+
+.viora-tool-quiz {
+  background: #e0f2fe;
+}
+
+.viora-tool-exam {
+  background: #fdf2f8;
+}
 
 .viora-saved-res-card {
   width: 100%;
@@ -2018,6 +2037,7 @@ textarea:focus-visible {
 }
 
 @media (max-width: 640px) {
+
   .viora-grid-2,
   .viora-grid-3,
   .viora-form-grid {

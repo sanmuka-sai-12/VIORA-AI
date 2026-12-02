@@ -119,3 +119,9 @@ def grant_application_privileges(
             f"GRANT SELECT ON TABLE {namespace}.verified_identity_attributes TO {grantee}"
         )
     )
+    connection.execute(
+        text(f"REVOKE ALL ON TABLE {namespace}.external_identities FROM {grantee}")
+    )
+    connection.execute(
+        text(f"GRANT SELECT ON TABLE {namespace}.external_identities TO {grantee}")
+    )

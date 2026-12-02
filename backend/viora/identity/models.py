@@ -10,8 +10,10 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    String,
     Text,
     UniqueConstraint,
+    func,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -65,6 +67,44 @@ class VerifiedIdentityAttribute(Base):
     kind: Mapped[str] = mapped_column(Text, primary_key=True)
     normalized_value: Mapped[str] = mapped_column(Text)
     verified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+# Bounded identity keys keep composite PostgreSQL B-tree entries below page limits.
+PROVIDER_NAME_LENGTH = 64
+ISSUER_LENGTH = 256
+EXTERNAL_SUBJECT_LENGTH = 255
+
+
+class ExternalIdentityMapping(Base):
+    """Operator-provisioned global identity binding; runtime access is SELECT only."""
+
+    __tablename__ = "external_identities"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider", "issuer", "user_id", name="uq_external_identity_user"
+        ),
+        CheckConstraint(
+            "provider = btrim(provider) AND provider <> ''", name="ck_external_provider"
+        ),
+        CheckConstraint(
+            "issuer = btrim(issuer) AND issuer <> ''", name="ck_external_issuer"
+        ),
+        CheckConstraint("btrim(external_subject) <> ''", name="ck_external_subject"),
+    )
+
+    provider: Mapped[str] = mapped_column(
+        String(PROVIDER_NAME_LENGTH), primary_key=True
+    )
+    issuer: Mapped[str] = mapped_column(String(ISSUER_LENGTH), primary_key=True)
+    external_subject: Mapped[str] = mapped_column(
+        String(EXTERNAL_SUBJECT_LENGTH), primary_key=True
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.user_id", ondelete="RESTRICT")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
 
 class PasswordCredential(Base):

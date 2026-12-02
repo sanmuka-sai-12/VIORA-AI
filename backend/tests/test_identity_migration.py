@@ -21,7 +21,11 @@ REVISION = "0002_identity_academics"
 
 def test_identity_revision_follows_sources() -> None:
     history = ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini")))
-    assert history.get_heads() == ["0025_invitation_security"]
+    assert history.get_heads() == ["0026_external_identities"]
+    assert (
+        history.get_revision("0026_external_identities").down_revision
+        == "0025_invitation_security"
+    )
     assert (
         history.get_revision("0024_evaluations_results").down_revision
         == "0023_assessment_attempts"

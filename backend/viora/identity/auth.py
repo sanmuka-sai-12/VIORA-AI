@@ -33,6 +33,7 @@ from .models import (
     User,
     VerifiedIdentityAttribute,
 )
+from .providers import AuthProvider, LocalAuthProvider
 from .schemas import AccountStatus, IdentityAttributeKind, MembershipStatus
 
 REFRESH_ENTROPY_BYTES = 32
@@ -154,7 +155,13 @@ def refresh_hash(token: SecretStr) -> str:
 class AuthService:
     """Own short independent transactions; return tokens only after a successful commit."""
 
-    def __init__(self, sessions: sessionmaker[Session], settings: AuthSettings) -> None:
+    def __init__(
+        self,
+        sessions: sessionmaker[Session],
+        settings: AuthSettings,
+        *,
+        provider: AuthProvider | None = None,
+    ) -> None:
         bind: object = sessions.kw.get("bind")
         if not isinstance(bind, Engine) or bind.dialect.name != "postgresql":
             raise ValueError(
@@ -168,6 +175,9 @@ class AuthService:
         self.settings = settings
         self.tokens = Tokens(settings)
         self.passwords = Passwords()
+        self.provider: AuthProvider = (
+            provider if provider is not None else LocalAuthProvider(self.passwords)
+        )
 
     def _lock_user(self, db: Session, actor_id: UUID) -> User | None:
         return db.scalar(select(User).where(User.user_id == actor_id).with_for_update())
@@ -217,29 +227,11 @@ class AuthService:
     def login(
         self, kind: IdentityAttributeKind, identifier: str, password: SecretStr
     ) -> TokenPair:
-        normalized = (
-            identifier.strip().lower()
-            if kind == IdentityAttributeKind.email
-            else identifier.strip()
-        )
         with self.sessions.begin() as db:
-            actor_id = db.scalar(
-                select(VerifiedIdentityAttribute.user_id).where(
-                    VerifiedIdentityAttribute.kind == kind.value,
-                    VerifiedIdentityAttribute.normalized_value == normalized,
-                )
-            )
-            user = self._lock_user(db, actor_id) if actor_id else None
-            credential = db.get(PasswordCredential, actor_id) if user else None
-            matched = self.passwords.verify(
-                password, credential.password_hash if credential else None
-            )
-            if not matched or user is None or user.status != AccountStatus.active:
+            actor_id = self.provider.authenticate(db, kind, identifier, password)
+            user = self._lock_user(db, actor_id) if actor_id is not None else None
+            if user is None or user.status != AccountStatus.active:
                 raise AuthFailure()
-            if credential is not None:
-                upgraded = self.passwords.rehash(password, credential.password_hash)
-                if upgraded is not None:
-                    credential.password_hash = upgraded
             now = datetime.now(UTC)
             session = AuthSession(
                 session_id=uuid4(),
@@ -342,6 +334,8 @@ class AuthService:
     def change_password(
         self, bearer: str, current_password: SecretStr, new_password: SecretStr
     ) -> None:
+        if not isinstance(self.provider, LocalAuthProvider):
+            raise AuthFailure()
         with self.sessions.begin() as db:
             user = self._authenticated(db, bearer)
             credential = db.get(PasswordCredential, user.user_id)
@@ -424,6 +418,8 @@ class AuthService:
         Possession of an institution-issued token never authorizes changing an
         existing credential. Legacy tokens without a purpose require sign-in.
         """
+        if not isinstance(self.provider, LocalAuthProvider):
+            raise AuthFailure()
         encoded_password = self.passwords.hash(new_password)
         with self.sessions.begin() as db:
             user, invite = self._locked_invitation(db, token)

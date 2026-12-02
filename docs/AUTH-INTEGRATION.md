@@ -1,3 +1,62 @@
+# AUTH-2A — Authentication provider foundation
+
+## Approved scope and implementation plan (2026-12-02)
+
+The AUTH-1 proposal is preserved in checkpoint `fb0ef73`, based on `5238ff2`.
+The user authorized AUTH-2A only; later AUTH-1 phases remain unapproved.
+
+Policy: planning=deep; context_depth=dependency; verification_depth=impact;
+delegation=one-read-only-security-review; reasons=authentication-boundary, forward-migration, restricted-role.
+Allowed writes: identity provider/service/models, database grants, migration 0026,
+focused backend regressions, and this integration record in VIORA-AI-auth.
+
+Design: a typed credential-provider port resolves a previously provisioned internal
+user ID. Local credentials remain the default. A test-injected external adapter
+accepts only a trusted verifier's exact provider, issuer and opaque subject tuple.
+It performs a read-only mapping lookup, never an email match or account creation.
+AuthService retains user locking, active-account checks, local token issuance,
+refresh replay detection, immediate session revocation and H2 consent.
+
+Alternatives: direct external bearer authorization would bypass local session
+revocation; hybrid credential fallback could revive obsolete credentials. Neither
+is part of AUTH-2A. No provider selector, hosted integration or linking API is added.
+External password changes and activation are explicitly unsupported in this phase.
+
+- [x] Preserve and checkpoint the original AUTH-1 proposal.
+- [x] Add failing mocked-provider/PostgreSQL security regressions.
+- [x] Implement providers.py, AuthService delegation, ExternalIdentityMapping model,
+  forward migration 0026 and SELECT-only application grants.
+- [x] Verify collisions, unknown identities, unauthorized writes, account disable,
+  issuer isolation, tenant isolation, H2 consent and immediate revocation using a
+  disposable PostgreSQL 17 instance; run affected and backend regression checks.
+- [x] Record evidence in the separate AUTH-2A implementation commit; stop at this phase.
+
+## Security corrections (supersede the historical proposal below)
+
+1. A verified external email, matching internal email, or invitation possession
+   never authorizes account linking. Mapping creation requires a separate trusted
+   operator workflow with independent proof of both identities and explicit
+   approval; no such workflow is exposed by AUTH-2A. Test fixtures seed mappings
+   with schema-owner credentials only. Runtime roles receive SELECT only.
+2. Identity keys include provider AND exact trusted issuer AND opaque external
+   subject; no email or tenant claims determine identity. A unique constraint also
+   limits each internal user to one subject per provider/issuer. Foreign keys
+   reference existing users with ON DELETE RESTRICT. No membership is granted by
+   a mapping. Identity mappings are global authentication data, not tenant grants.
+3. No automatic credential fallback, hybrid mode, or unconditional rollback.
+   External password changes make old local credentials potentially stale. Any
+   future cutback requires explicit credential-authority reconciliation or secure
+   recovery, revocation of existing sessions, and a reviewed operational plan.
+   Existing local password changes remain atomic with local session revocation.
+4. No hosted Supabase provisioning, credential migration, SMTP, frontend changes,
+   live inference, network verifier or external-token acceptance in this phase.
+5. Historical vendor limits and proposed SDK calls below are unverified AUTH-1
+   research, not implementation commitments or operational instructions.
+
+---
+
+## Historical AUTH-1 proposal (superseded where corrected above)
+
 # AUTH-1 — Managed Authentication Feasibility & Integration Design (Supabase Auth)
 
 - **Branch:** `auth/integration` (branched from `main` at `5238ff2`)
@@ -11,7 +70,7 @@
 Integrating **Supabase Auth** as VIORA-AI's managed authentication and email-verification provider is **feasible and recommended**, provided it is integrated **only as an external identity & credential provider** behind a Backend-for-Frontend (BFF) / JWKS boundary—**not** by migrating VIORA-AI's application database or authorization model to Supabase.
 
 Key architectural decisions:
-1. **Preserve Internal `users.user_id`:** Domain tables (`memberships`, `role_grants`, `teacher_assignments`, `student_enrolments`, `official_assessments`, `personal_learning_sessions`, etc.) continue to reference `users.user_id` (`ON DELETE RESTRICT`). An `external_identities` mapping table binds `(provider='supabase', external_subject)` to `users.user_id`.
+1. **Preserve Internal `users.user_id`:** Domain tables (`memberships`, `role_grants`, `teacher_assignments`, `student_enrolments`, `official_assessments`, `personal_learning_sessions`, etc.) continue to reference `users.user_id` (`ON DELETE RESTRICT`). An `external_identities` mapping table binds `(provider, issuer, external_subject)` to `users.user_id`.
 2. **Preserve PostgreSQL + Forced RLS + Immediate Revocation:** VIORA-AI continues to run its own PostgreSQL 17 database with `viora_app` non-owner DML privileges and forced RLS. `AuthorizationService.transaction()` continues to re-read `users.status`, `memberships`, `role_grants`, `teacher_assignments`, `student_enrolments`, and `institutions.active` on every request and before sensitive mutations (`recheck()`), guaranteeing **immediate authorization revocation** regardless of JWT TTL.
 3. **Preserve Zero-Token-Storage Security (BFF Cookie Pattern):** Do **not** use `supabase-js`'s default `localStorage` session persistence in the React SPA. Instead, keep access tokens in memory only and retain FastAPI's `__Host-viora-refresh` `HttpOnly` cookie + `Origin` + `X-Viora-CSRF: 1` boundary (or broker Supabase refresh tokens server-side in `auth_sessions`).
 4. **Custom SMTP is Mandatory:** Supabase's Free-tier built-in mailer is capped at **2 emails/hour**, restricted to **project organization team members only**, and blocks custom email templates. A custom SMTP provider (e.g., Resend, Postmark, Amazon SES) is required for any real onboarding or password recovery.
@@ -67,23 +126,20 @@ Key architectural decisions:
   2. *BFF Auth-Proxy in FastAPI (Recommended):* FastAPI exposes the existing `/api/v1/auth/login`, `/refresh`, `/logout`, `/logout-all`, and recovery/invite endpoints. FastAPI authenticates against Supabase Auth (or exchanges PKCE/OTP verification codes), stores/rotates refresh state server-side in `auth_sessions` (with an encrypted/hashed server-side binding), and returns short-lived access tokens to React memory + `__Host-viora-refresh` `HttpOnly` cookie.
 - **Benefits:** Preserves `web/src/auth/session.ts` contracts, `acceptance.mjs` zero-storage assertions, `Origin` + `X-Viora-CSRF: 1` protections, and immediate session-family revocation.
 
-### 3.3 Verified Identity Mapping (`external_identities`)
-- Add a dedicated mapping table (managed by schema-owner migrations, `SELECT`-only or tightly scoped for `viora_app`):
-  ```sql
-  CREATE TABLE external_identities (
-      provider TEXT NOT NULL,           -- e.g. 'supabase'
-      external_subject TEXT NOT NULL,   -- Supabase auth.users.id (UUID string)
-      user_id UUID NOT NULL REFERENCES users(user_id) ON DELETE RESTRICT,
-      verified_email TEXT NOT NULL,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-      PRIMARY KEY (provider, external_subject),
-      UNIQUE (provider, user_id)
-  );
-  ```
-- **Strict Linking Rules:**
-  - Only link an `external_subject` to an existing `user_id` when Supabase reports the email as verified (`email_verified == true` / `email_confirmed_at IS NOT NULL`) and it matches the normalized email in `verified_identity_attributes` or a pending `AccountInvitation.invited_email` for `purpose='activation'`.
-  - Unverified external claims must never be linked to an existing `user_id` or written to `verified_identity_attributes`.
+### 3.3 External Identity Mapping (corrected for AUTH-2A)
+- Migration `0026_external_identities` adds `(provider, issuer, external_subject)`
+  as the primary key and `UNIQUE (provider, issuer, user_id)`, with an existing-user
+  foreign key (`ON DELETE RESTRICT`) and `created_at` timestamp.
+- Keys are exact, case-sensitive values. Provider and issuer are pinned by trusted
+  server composition, never selected by a client. Subjects are opaque, not emails.
+- Runtime roles have SELECT only; the migration removes inherited table grants,
+  including PUBLIC access, and grants SELECT to existing identity-reader roles.
+  New installations receive the same restriction from application-role provisioning.
+- No automatic linking or linking API exists. Neither verified-email equality nor
+  invitation possession proves authority to bind an existing internal account.
+  Privileged mapping provisioning requires independent proof and explicit approval.
+- This is global pre-login authentication data, like verified identity attributes;
+  tenant authorization remains in forced-RLS memberships and domain tables.
 
 ### 3.4 Institution-Controlled Onboarding & H2 Consent Preservation
 - **Public Signups Disabled:** In Supabase Dashboard → Authentication → Providers → Email (and all OAuth providers), set **Allow new users to sign up = OFF**.
@@ -114,8 +170,8 @@ Key architectural decisions:
 | **MAU Quota** | **50,000 Monthly Active Users** (unique users who sign in or refresh in a calendar month). | Sufficient for initial college pilots; monitor MAU usage in Supabase dashboard before scaling. |
 | **Built-in Emailer** | **2 emails/hour**, **org team members only**, templates locked. | **Blocker without Custom SMTP.** Mitigated by configuring Custom SMTP (Resend/SES/Postmark), which lifts org restriction, unlocks templates, and raises baseline to 30 emails/hr (adjustable). |
 | **Endpoint Rate Limits** | **30 requests / 5 min per IP** on signup/recover/magiclink; **60s per-user cooldown** on OTP/recovery. | Acceptable for normal usage; campus NAT/shared Wi-Fi IPs could hit 30/5min during simultaneous onboarding—mitigate via staggered batch onboarding or rate-limit adjustment with Custom SMTP. |
-| **Project Pausing** | Free-tier projects pause after **7 days of inactivity**. | **Operational risk** for low-traffic periods; upgrade to Supabase Pro before production launch, and retain `AUTH_PROVIDER=local` fallback. |
-| **Availability / Vendor Coupling** | Outages in Supabase Auth block new logins and refreshes. | Existing in-flight sessions with valid local `auth_sessions` + cached JWKS continue cleanly until expiry; BFF abstraction allows emergency fallback. |
+| **Project Pausing** | Free-tier projects pause after **7 days of inactivity**. | **Operational risk** for low-traffic periods; upgrade to Supabase Pro before production launch, and define explicit provider-outage handling; never fall back to local credentials automatically. |
+| **Availability / Vendor Coupling** | Outages in Supabase Auth block new logins and refreshes. | Existing in-flight sessions with valid local `auth_sessions` + cached JWKS continue cleanly until expiry; provider failures fail closed; any credential-authority cutback needs a reviewed recovery plan. |
 | **Service Role Key** | `SUPABASE_SERVICE_ROLE_KEY` bypasses all Supabase Auth/RLS restrictions. | Never expose to Vite/React (`VITE_*`); store only in backend secrets manager and restrict to admin onboarding/migration/revocation paths. |
 
 ---
@@ -131,26 +187,63 @@ Key architectural decisions:
 
 ---
 
-## 6. Migration Strategy & Rollback Plan
+## 6. Migration Strategy & Credential Authority (corrected)
 
-### 6.1 Migration Strategy (Zero Forced Password Resets)
-1. **Schema Preparation (Forward-Only Migration):** Add `external_identities` table with RLS/grants (`viora_app` `SELECT, INSERT, UPDATE`, no `DELETE`).
-2. **User & Hash Import:** Export existing active users from `users` + `verified_identity_attributes` + `password_credentials` (`Argon2id` hashes) and import into Supabase via `supabase.auth.admin.createUser({ email, password_hash, email_confirm: true })`. Record `(provider='supabase', external_subject=sb_user.id, user_id=viora_user.user_id)` in `external_identities`.
-3. **Dual-Mode Cutover (`AUTH_PROVIDER=hybrid` → `supabase`):**
-   - During `hybrid` window, FastAPI accepts both legacy HS256 JWTs and Supabase ES256/RS256 JWKS JWTs, while new logins route through Supabase Auth.
-   - Once all active `auth_sessions` expire or rotate, switch `AUTH_PROVIDER=supabase`.
+AUTH-2A applies additive migration 0026 only. Existing user IDs, password hashes,
+verified identifiers, memberships, consent and sessions are not rewritten or
+imported. Runtime roles cannot create, update, delete or truncate identity mappings.
+Schema downgrade is allowed only for an empty mapping table; existing bindings
+require a reviewed forward migration. This schema-only development round trip does
+not authorize credential fallback or operational rollback after password changes.
 
-### 6.2 Rollback Plan
-- **Instant Config Rollback:** Because `users.user_id`, `verified_identity_attributes`, `password_credentials`, `memberships`, `role_grants`, and all RLS policies remain intact in VIORA-AI's PostgreSQL database, switching `AUTH_PROVIDER=local` and restarting FastAPI immediately restores self-hosted authentication with **zero data loss** and **zero schema rollback**.
-- Users who changed passwords via Supabase during the `hybrid`/`supabase` window can either reset via `verify_invitation.py` / recovery or have their hashes synced if needed.
+Credential migration and hybrid authentication are deferred. There is no automatic
+fallback. After any future external password change, the old local hash is not a
+valid rollback source. Cutback requires a deliberate credential-authority decision,
+secure recovery/re-enrollment as needed, and revocation of existing sessions. The
+invitation verification CLI is not an existing-account password-reset mechanism.
 
----
-
-## 7. Phased Implementation Plan (Awaiting Approval)
+## 7. Historical Phases (not authorized by AUTH-2A)
 
 | Phase | Scope | Key Deliverables & Exit Criteria |
 | :--- | :--- | :--- |
-| **Phase 1: Identity Mapping & JWKS Verifier** | Schema + Backend Auth Adapter | Forward migration for `external_identities`; `SupabaseJwtVerifier` (`PyJWKClient` + ES256/RS256 + strict claims); `AUTH_PROVIDER=local\|hybrid\|supabase` config; unit & mocked-JWKS tests. |
+| **Phase 1: Identity Mapping & JWKS Verifier** | Schema + Backend Auth Adapter | Forward migration for `external_identities`; `SupabaseJwtVerifier` (`PyJWKClient` + ES256/RS256 + strict claims); explicit provider configuration after credential-authority review; unit & mocked-JWKS tests. |
 | **Phase 2: Custom SMTP & Invite-Only Onboarding** | Supabase Project Config + H2 Integration | Configure Custom SMTP & disable public signups; integrate `inviteUserByEmail` / `generateLink` for `purpose='activation'` while preserving `accept_membership_invite` consent for existing accounts. |
 | **Phase 3: BFF Session & Password Recovery** | FastAPI Auth Router + React | Wire `/api/v1/auth/login`, `/refresh`, `/logout`, and password recovery through FastAPI BFF preserving `__Host-viora-refresh` cookie, memory-only tokens, and `auth_sessions` revocation. |
-| **Phase 4: User Migration, E2E & Rollback Drill** | Cutover & Verification | Import `Argon2id` hashes via `createUser` into staging Supabase; run full Playwright E2E (with local Mailpit); execute `AUTH_PROVIDER=local` rollback drill before production cutover. |
+| **Phase 4: User Migration, E2E & Rollback Drill** | Cutover & Verification | Import `Argon2id` hashes via `createUser` into staging Supabase; run full Playwright E2E (with local Mailpit); test a reviewed credential recovery/cutback plan before production cutover. |
+
+
+## AUTH-2A verification ledger
+
+- Initial red: injecting a rejecting provider raised an unexpected-keyword error;
+  local login succeeded beforehand, proving the regression exercised the new port.
+- Focused provider suite: 22 passed on disposable PostgreSQL 17.12. Real schema-owner
+  and restricted runtime roles; only external credential verification is mocked.
+- Combined auth/H2/authorization suite: 66 passed before the three additional
+  opaque-subject/consent cases; all added cases passed in the 22-test provider run.
+- Full backend first run: 292 passed, 4 failed. Fixed the stale migration-head
+  assertion, explicitly initialized the provider in the manually constructed H2
+  test service, and allowed empty-table schema downgrades needed by two existing
+  migration round-trip tests. A populated mapping downgrade fails atomically.
+- Post-fix provider/H2/migration regressions: 32 passed.
+- Ruff and changed-file formatting pass. OpenAPI regeneration has no diff.
+  Online Alembic metadata check reports no new upgrade operations; offline upgrade
+  SQL generation passes. Independent read-only security review found no remaining
+  actionable findings, including after the guarded-downgrade change.
+- Runtime used: Python 3.12 (installed dependencies), PostgreSQL 17.12. The repository
+  recommends Python 3.13.16; that interpreter lacks the project dependencies here.
+- Structural note: provider extraction deliberately retains AuthService as the
+  session/consent owner. Local password mutation is gated to LocalAuthProvider;
+  future managed credential mutation needs its own explicit authority boundary.
+  Identity-key size limits are named and account for UTF-8 composite-index bounds.
+- No hosted services, credential imports, SMTP, frontend changes or live inference.
+
+Final full backend run: `python -m pytest -q` -> **299 passed, 29 warnings** in
+301.08 seconds, exit 0. Warnings are deprecations for existing `initial_password`
+usage in onboarding tests and membership_router.py. All four first-run failures
+are resolved. Fresh Ruff, Alembic check and diff-whitespace checks pass.
+
+AUTH-2A is committed separately from the preserved AUTH-1 checkpoint. The disposable
+container `viora-auth2a-postgres` is removed after verification; the existing
+application database/container is untouched. No push, merge or deployment.
+
+VERDICT: PASS

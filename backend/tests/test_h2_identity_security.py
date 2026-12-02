@@ -77,6 +77,9 @@ def test_activation_cannot_overwrite_existing_credential(
     service.sessions = MagicMock()
     service.sessions.begin.return_value.__enter__.return_value = db
     service.passwords = Passwords()
+    from viora.identity.providers import LocalAuthProvider
+
+    service.provider = LocalAuthProvider(service.passwords)
     monkeypatch.setattr(
         service, "_lock_user", lambda *_: User(user_id=uid, status=AccountStatus.active)
     )

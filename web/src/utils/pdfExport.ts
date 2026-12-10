@@ -1,4 +1,4 @@
-import katex from "katex";
+import { renderKatexSafely } from "../components/common/latexRenderer";
 import {
   parseAcademicBlocks,
   parseInlineSegments,
@@ -6,16 +6,11 @@ import {
 import { escapeHtml } from "./exportUtils";
 
 function renderKatexHtml(latex: string, displayMode: boolean): string {
-  try {
-    return katex.renderToString(latex, {
-      displayMode,
-      throwOnError: false,
-      strict: false,
-      output: "htmlAndMathml",
-    });
-  } catch {
-    return `<code>${escapeHtml(latex)}</code>`;
+  const rendered = renderKatexSafely(latex, displayMode, "htmlAndMathml");
+  if (rendered.ok) {
+    return rendered.html;
   }
+  return `<code>${escapeHtml(rendered.fallback)}</code>`;
 }
 
 function renderInlineHtml(text: string): string {
@@ -23,7 +18,7 @@ function renderInlineHtml(text: string): string {
   return segments
     .map((seg) => {
       if (seg.kind === "math_inline") {
-        return renderKatexHtml(seg.latex, false);
+        return renderKatexHtml(seg.latex, Boolean(seg.display));
       }
       if (seg.kind === "code") {
         return `<code class="inline-code">${escapeHtml(seg.text)}</code>`;
@@ -50,6 +45,18 @@ export function renderMarkdownMathToHtml(markdown: string): string {
       }
       if (block.kind === "math_block") {
         return `<div class="math-block">${renderKatexHtml(block.latex, true)}</div>`;
+      }
+      if (block.kind === "table") {
+        const ths = block.headers
+          .map((h) => `<th>${renderInlineHtml(h)}</th>`)
+          .join("");
+        const trs = block.rows
+          .map(
+            (row) =>
+              `<tr>${row.map((c) => `<td>${renderInlineHtml(c)}</td>`).join("")}</tr>`,
+          )
+          .join("");
+        return `<table class="academic-table"><thead><tr>${ths}</tr></thead><tbody>${trs}</tbody></table>`;
       }
       if (block.kind === "code") {
         return `<pre class="code-block"><code>${escapeHtml(block.code)}</code></pre>`;
@@ -166,6 +173,21 @@ export function exportAcademicPdf(options: PdfExportOptions): boolean {
     .math-block {
       margin: 0.75rem 0;
       overflow-x: auto;
+    }
+    .academic-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 0.75rem 0;
+      font-size: 0.88rem;
+    }
+    .academic-table th, .academic-table td {
+      border: 1px solid #cbd5e1;
+      padding: 0.45rem 0.65rem;
+      text-align: left;
+    }
+    .academic-table th {
+      background: #f1f5f9;
+      font-weight: 600;
     }
     .code-block {
       background: #f8fafc;

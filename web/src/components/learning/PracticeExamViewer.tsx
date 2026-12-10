@@ -278,7 +278,7 @@ export function PracticeExamViewer({
                     border: isCurrent
                       ? "2px solid var(--color-brand-primary)"
                       : isMarked
-                        ? "1.5px solid #d97706"
+                        ? "1.5px solid var(--color-warning)"
                         : "1px solid var(--color-border)",
                     background: isMarked
                       ? "rgba(245, 158, 11, 0.16)"

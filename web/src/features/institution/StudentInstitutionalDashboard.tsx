@@ -11,7 +11,7 @@ import {
 import { useAuth } from "../../auth/AuthContext";
 import type { AppRouteId } from "../../auth/routeGuard";
 import { ErrorState, LoadingSpinner } from "../../components/common/FeedbackStates";
-import { StatusBadge } from "../../components/common/UiPrimitives";
+import { StatusBadge, ThemeToggleButton } from "../../components/common/UiPrimitives";
 import {
   InstitutionIcon,
   LibraryIcon,
@@ -269,54 +269,24 @@ export function StudentInstitutionalDashboard({
     homeroomTeachers.length > 0 ? homeroomTeachers.join(", ") : "Unassigned";
 
   return (
-    <div
-      style={{
-        minHeight: "100vh",
-        background: "#f4f5f7",
-        color: "#0f172a",
-        display: "flex",
-        flexDirection: "column",
-      }}
-    >
-      <header
-        style={{
-          background: "#ffffff",
-          borderBottom: "1px solid #e2e8f0",
-          padding: "0.9rem 1.75rem",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: "1rem",
-          flexWrap: "wrap",
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
-          <div
-            style={{
-              width: "36px",
-              height: "36px",
-              borderRadius: "10px",
-              background: "#eef2ff",
-              color: "#1e3a8a",
-              display: "grid",
-              placeItems: "center",
-            }}
-          >
+    <div className="viora-stu-shell">
+      <header className="viora-stu-header">
+        <div className="viora-stu-brand">
+          <div className="viora-stu-brand-icon" aria-hidden="true">
             <InstitutionIcon />
           </div>
           <div>
-            <div style={{ fontWeight: 700, fontSize: "1.02rem", color: "#0f172a" }}>
-              {selected.name}
-            </div>
-            <div style={{ fontSize: "0.8rem", color: "#64748b" }}>
+            <div className="viora-stu-brand-title">{selected.name}</div>
+            <div className="viora-stu-brand-meta">
               {profile?.display_name ?? auth.user?.display_name ?? "Student"}
               {profile?.roll_number ? ` · Roll ${profile.roll_number}` : ""}
-              {sectionLabel !== "Unassigned" ? ` · ${sectionLabel}` : ""}
+              {sectionLabel !== "Unassigned" ? ` · Section ${sectionLabel}` : ""}
             </div>
           </div>
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: "0.6rem", flexWrap: "wrap" }}>
+        <div className="viora-row" style={{ gap: "0.55rem", flexWrap: "wrap" }}>
+          <ThemeToggleButton compact />
           {tenant.institutions.length > 1 && (
             <select
               className="viora-select viora-select-inline"
@@ -336,7 +306,7 @@ export function StudentInstitutionalDashboard({
             className="viora-btn viora-btn-primary"
             onClick={() => onNavigate("student-learning")}
           >
-            <StudioSparkIcon style={{ width: "16px", height: "16px", marginRight: "0.35rem" }} />
+            <StudioSparkIcon style={{ width: "16px", height: "16px" }} />
             Personal Learning
           </button>
           <button
@@ -359,16 +329,8 @@ export function StudentInstitutionalDashboard({
         </div>
       </header>
 
-      <main
-        style={{
-          width: "100%",
-          maxWidth: "1180px",
-          margin: "0 auto",
-          padding: "1.5rem 1.25rem 3rem",
-        }}
-        className="viora-stack"
-      >
-        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+      <main className="viora-stu-main viora-stack">
+        <div className="viora-stu-tabs" role="tablist" aria-label="Student institutional workspace sections">
           {(
             [
               { id: "overview", label: "Overview" },
@@ -382,17 +344,10 @@ export function StudentInstitutionalDashboard({
             <button
               key={item.id}
               type="button"
+              role="tab"
+              aria-selected={tab === item.id}
               onClick={() => setTab(item.id)}
-              style={{
-                padding: "0.5rem 1rem",
-                borderRadius: "999px",
-                border: tab === item.id ? "1px solid #1e3a8a" : "1px solid #cbd5e1",
-                background: tab === item.id ? "#1e3a8a" : "#ffffff",
-                color: tab === item.id ? "#ffffff" : "#334155",
-                fontWeight: 600,
-                fontSize: "0.88rem",
-                cursor: "pointer",
-              }}
+              className={`viora-pill-tab${tab === item.id ? " is-active" : ""}`}
             >
               {item.label}
             </button>
@@ -412,77 +367,44 @@ export function StudentInstitutionalDashboard({
 
         {!loading && !error && tab === "overview" && (
           <div className="viora-stack">
-            <section
-              style={{
-                background: "#ffffff",
-                borderRadius: "16px",
-                border: "1px solid #e2e8f0",
-                padding: "1.35rem",
-              }}
-            >
-              <div className="viora-grid viora-grid-3">
-                <div>
-                  <div style={{ fontSize: "0.78rem", color: "#64748b" }}>Roll Number</div>
-                  <strong style={{ fontSize: "1.05rem" }}>
+            <section className="viora-card">
+              <div className="viora-grid-3">
+                <div className="viora-stat-cell">
+                  <div className="viora-stat-label">Roll Number</div>
+                  <strong className="viora-stat-value">
                     {profile?.roll_number ?? "Not assigned"}
                   </strong>
                 </div>
-                <div>
-                  <div style={{ fontSize: "0.78rem", color: "#64748b" }}>
-                    Department & Section
-                  </div>
-                  <strong style={{ fontSize: "1.05rem" }}>
+                <div className="viora-stat-cell">
+                  <div className="viora-stat-label">Department &amp; Section</div>
+                  <strong className="viora-stat-value">
                     {[profile?.department_name ?? homeroomSection?.department_name, sectionLabel]
                       .filter(Boolean)
                       .join(" · ")}
                   </strong>
                 </div>
-                <div>
-                  <div style={{ fontSize: "0.78rem", color: "#64748b" }}>
-                    Academic Term
-                  </div>
-                  <strong style={{ fontSize: "1.05rem" }}>{semesterLabel}</strong>
+                <div className="viora-stat-cell">
+                  <div className="viora-stat-label">Academic Term</div>
+                  <strong className="viora-stat-value">{semesterLabel}</strong>
                 </div>
-                <div>
-                  <div style={{ fontSize: "0.78rem", color: "#64748b" }}>
-                    Assigned Homeroom Teacher
-                  </div>
-                  <strong style={{ fontSize: "1.05rem" }}>
-                    {homeroomTeacherLabel}
-                  </strong>
+                <div className="viora-stat-cell">
+                  <div className="viora-stat-label">Assigned Homeroom Teacher</div>
+                  <strong className="viora-stat-value">{homeroomTeacherLabel}</strong>
                 </div>
-                <div>
-                  <div style={{ fontSize: "0.78rem", color: "#64748b" }}>
-                    Enrolled Subjects
-                  </div>
-                  <strong style={{ fontSize: "1.05rem" }}>{offerings.length}</strong>
+                <div className="viora-stat-cell">
+                  <div className="viora-stat-label">Enrolled Subjects</div>
+                  <strong className="viora-stat-value">{offerings.length}</strong>
                 </div>
-                <div>
-                  <div style={{ fontSize: "0.78rem", color: "#64748b" }}>
-                    Published Study Materials
-                  </div>
-                  <strong style={{ fontSize: "1.05rem" }}>{materials.length}</strong>
+                <div className="viora-stat-cell">
+                  <div className="viora-stat-label">Published Study Materials</div>
+                  <strong className="viora-stat-value">{materials.length}</strong>
                 </div>
               </div>
             </section>
 
-            <section
-              style={{
-                background: "#ffffff",
-                borderRadius: "16px",
-                border: "1px solid #e2e8f0",
-                padding: "1.35rem",
-              }}
-              className="viora-stack"
-            >
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                }}
-              >
-                <h2 style={{ margin: 0, fontSize: "1.05rem" }}>Enrolled Subjects</h2>
+            <section className="viora-card viora-stack">
+              <div className="viora-card-header" style={{ marginBottom: 0 }}>
+                <h2 className="viora-section-heading">Enrolled Subjects</h2>
                 <button
                   type="button"
                   className="viora-btn viora-btn-sm"
@@ -492,31 +414,21 @@ export function StudentInstitutionalDashboard({
                 </button>
               </div>
               {offerings.length === 0 ? (
-                <p className="viora-muted" style={{ margin: 0 }}>
+                <p className="viora-field-hint" style={{ margin: 0 }}>
                   You are not enrolled in any subject offerings yet.
                 </p>
               ) : (
-                <div className="viora-grid viora-grid-3">
+                <div className="viora-grid-3">
                   {offerings.map((off) => (
-                    <div
-                      key={off.offering_id}
-                      style={{
-                        border: "1px solid #e2e8f0",
-                        borderRadius: "12px",
-                        padding: "1rem",
-                        background: "#f8fafc",
-                        display: "flex",
-                        flexDirection: "column",
-                        justifyContent: "space-between",
-                        gap: "0.65rem",
-                      }}
-                    >
+                    <div key={off.offering_id} className="viora-stu-subject-card">
                       <div>
-                        <strong style={{ color: "#1e3a8a" }}>{off.subject_name}</strong>
-                        <div style={{ fontSize: "0.82rem", color: "#475569", marginTop: "0.2rem" }}>
-                          {off.section_name} · {off.semester_name}
+                        <strong className="viora-stu-subject-title">
+                          {off.subject_name}
+                        </strong>
+                        <div className="viora-stu-subject-sub">
+                          Section {off.section_name} · {off.semester_name}
                         </div>
-                        <div style={{ fontSize: "0.8rem", color: "#64748b", marginTop: "0.25rem" }}>
+                        <div className="viora-field-hint" style={{ marginTop: "0.25rem" }}>
                           Faculty:{" "}
                           {off.teacher_names && off.teacher_names.length > 0
                             ? off.teacher_names.join(", ")
@@ -528,6 +440,7 @@ export function StudentInstitutionalDashboard({
                         className="viora-btn viora-btn-sm viora-btn-primary"
                         onClick={() => openSubjectClassroom(off.offering_id)}
                       >
+                        <LibraryIcon style={{ width: "14px", height: "14px" }} />
                         Open Classroom
                       </button>
                     </div>
@@ -536,24 +449,10 @@ export function StudentInstitutionalDashboard({
               )}
             </section>
 
-            <div className="viora-grid viora-grid-2">
-              <section
-                style={{
-                  background: "#ffffff",
-                  borderRadius: "16px",
-                  border: "1px solid #e2e8f0",
-                  padding: "1.35rem",
-                }}
-                className="viora-stack"
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                  }}
-                >
-                  <h2 style={{ margin: 0, fontSize: "1.05rem" }}>Recent Announcements</h2>
+            <div className="viora-grid-2">
+              <section className="viora-card viora-stack">
+                <div className="viora-card-header" style={{ marginBottom: 0 }}>
+                  <h2 className="viora-section-heading">Recent Announcements</h2>
                   <button
                     type="button"
                     className="viora-btn viora-btn-sm"
@@ -563,52 +462,28 @@ export function StudentInstitutionalDashboard({
                   </button>
                 </div>
                 {announcements.length === 0 ? (
-                  <p className="viora-muted" style={{ margin: 0 }}>
+                  <p className="viora-field-hint" style={{ margin: 0 }}>
                     No recent announcements.
                   </p>
                 ) : (
                   announcements.slice(0, 4).map((a) => (
-                    <div
-                      key={a.id}
-                      style={{
-                        borderBottom: "1px solid #f1f5f9",
-                        paddingBottom: "0.65rem",
-                      }}
-                    >
-                      <div style={{ display: "flex", gap: "0.4rem", alignItems: "center" }}>
+                    <div key={a.id} className="viora-list-row">
+                      <div className="viora-row" style={{ gap: "0.4rem" }}>
                         <strong>{a.title}</strong>
                         {a.pinned && <StatusBadge tone="brand">Pinned</StatusBadge>}
                       </div>
-                      <div style={{ fontSize: "0.78rem", color: "#64748b" }}>
+                      <div className="viora-field-hint">
                         {a.classroomName} · {a.author_name}
                       </div>
-                      <div style={{ fontSize: "0.86rem", color: "#334155", marginTop: "0.25rem" }}>
-                        {a.body}
-                      </div>
+                      <div className="viora-list-body">{a.body}</div>
                     </div>
                   ))
                 )}
               </section>
 
-              <section
-                style={{
-                  background: "#ffffff",
-                  borderRadius: "16px",
-                  border: "1px solid #e2e8f0",
-                  padding: "1.35rem",
-                }}
-                className="viora-stack"
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                  }}
-                >
-                  <h2 style={{ margin: 0, fontSize: "1.05rem" }}>
-                    Recent Published Materials
-                  </h2>
+              <section className="viora-card viora-stack">
+                <div className="viora-card-header" style={{ marginBottom: 0 }}>
+                  <h2 className="viora-section-heading">Recent Published Materials</h2>
                   <button
                     type="button"
                     className="viora-btn viora-btn-sm"
@@ -618,25 +493,15 @@ export function StudentInstitutionalDashboard({
                   </button>
                 </div>
                 {materials.length === 0 ? (
-                  <p className="viora-muted" style={{ margin: 0 }}>
+                  <p className="viora-field-hint" style={{ margin: 0 }}>
                     No published study materials yet.
                   </p>
                 ) : (
                   materials.slice(0, 4).map((m) => (
-                    <div
-                      key={m.source_id}
-                      style={{
-                        borderBottom: "1px solid #f1f5f9",
-                        paddingBottom: "0.65rem",
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: "0.75rem",
-                      }}
-                    >
-                      <div>
+                    <div key={m.source_id} className="viora-list-row is-split">
+                      <div style={{ minWidth: 0 }}>
                         <strong>{m.title}</strong>
-                        <div style={{ fontSize: "0.78rem", color: "#64748b" }}>
+                        <div className="viora-field-hint">
                           {[m.classroomName, m.folder_label].filter(Boolean).join(" · ")}
                         </div>
                       </div>
@@ -659,47 +524,27 @@ export function StudentInstitutionalDashboard({
         )}
 
         {!loading && !error && tab === "subjects" && (
-          <section
-            style={{
-              background: "#ffffff",
-              borderRadius: "16px",
-              border: "1px solid #e2e8f0",
-              padding: "1.35rem",
-            }}
-            className="viora-stack"
-          >
-            <h2 style={{ margin: 0, fontSize: "1.1rem" }}>My Enrolled Subjects</h2>
+          <section className="viora-card viora-stack">
+            <h2 className="viora-section-heading">My Enrolled Subjects</h2>
             {offerings.length === 0 ? (
-              <p className="viora-muted" style={{ margin: 0 }}>
+              <p className="viora-field-hint" style={{ margin: 0 }}>
                 No active subject enrolments found.
               </p>
             ) : (
-              <div className="viora-grid viora-grid-3">
+              <div className="viora-grid-3">
                 {offerings.map((off) => (
-                  <div
-                    key={off.offering_id}
-                    style={{
-                      border: "1px solid #e2e8f0",
-                      borderRadius: "12px",
-                      padding: "1.1rem",
-                      background: "#f8fafc",
-                      display: "flex",
-                      flexDirection: "column",
-                      justifyContent: "space-between",
-                      gap: "0.75rem",
-                    }}
-                  >
+                  <div key={off.offering_id} className="viora-stu-subject-card">
                     <div className="viora-stack" style={{ gap: "0.3rem" }}>
-                      <strong style={{ color: "#1e3a8a", fontSize: "1rem" }}>
+                      <strong className="viora-stu-subject-title" style={{ fontSize: "1rem" }}>
                         {off.offering_name}
                       </strong>
-                      <div style={{ fontSize: "0.84rem", color: "#475569" }}>
-                        {off.subject_name} · {off.section_name}
+                      <div className="viora-stu-subject-sub">
+                        {off.subject_name} · Section {off.section_name}
                       </div>
-                      <div style={{ fontSize: "0.8rem", color: "#64748b" }}>
+                      <div className="viora-field-hint">
                         {off.academic_year_name} · {off.semester_name}
                       </div>
-                      <div style={{ fontSize: "0.82rem", color: "#334155" }}>
+                      <div className="viora-stu-subject-faculty">
                         <strong>Faculty:</strong>{" "}
                         {off.teacher_names && off.teacher_names.length > 0
                           ? off.teacher_names.join(", ")
@@ -711,7 +556,7 @@ export function StudentInstitutionalDashboard({
                       className="viora-btn viora-btn-sm viora-btn-primary"
                       onClick={() => openSubjectClassroom(off.offering_id)}
                     >
-                      <LibraryIcon style={{ width: "14px", height: "14px", marginRight: "0.35rem" }} />
+                      <LibraryIcon style={{ width: "14px", height: "14px" }} />
                       Open Classroom
                     </button>
                   </div>
@@ -722,25 +567,9 @@ export function StudentInstitutionalDashboard({
         )}
 
         {!loading && !error && tab === "materials" && (
-          <section
-            style={{
-              background: "#ffffff",
-              borderRadius: "16px",
-              border: "1px solid #e2e8f0",
-              padding: "1.35rem",
-            }}
-            className="viora-stack"
-          >
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: "0.75rem",
-              }}
-            >
-              <h2 style={{ margin: 0, fontSize: "1.1rem" }}>
+          <section className="viora-card viora-stack">
+            <div className="viora-card-header" style={{ marginBottom: 0 }}>
+              <h2 className="viora-section-heading">
                 Published Study Materials ({filteredMaterials.length})
               </h2>
               <select
@@ -758,28 +587,16 @@ export function StudentInstitutionalDashboard({
               </select>
             </div>
             {filteredMaterials.length === 0 ? (
-              <p className="viora-muted" style={{ margin: 0 }}>
+              <p className="viora-field-hint" style={{ margin: 0 }}>
                 No published study materials match this filter.
               </p>
             ) : (
-              <div className="viora-stack">
+              <div className="viora-stack" style={{ gap: "0.65rem" }}>
                 {filteredMaterials.map((m) => (
-                  <div
-                    key={m.source_id}
-                    style={{
-                      border: "1px solid #e2e8f0",
-                      borderRadius: "12px",
-                      padding: "0.95rem 1.1rem",
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
-                      flexWrap: "wrap",
-                      gap: "0.75rem",
-                    }}
-                  >
+                  <div key={m.source_id} className="viora-subpanel-row">
                     <div>
                       <strong>{m.title}</strong>
-                      <div style={{ fontSize: "0.82rem", color: "#64748b" }}>
+                      <div className="viora-field-hint">
                         {[m.classroomName, m.folder_label, m.latest_input_format]
                           .filter(Boolean)
                           .join(" · ")}
@@ -812,53 +629,29 @@ export function StudentInstitutionalDashboard({
         )}
 
         {!loading && !error && tab === "announcements" && (
-          <section
-            style={{
-              background: "#ffffff",
-              borderRadius: "16px",
-              border: "1px solid #e2e8f0",
-              padding: "1.35rem",
-            }}
-            className="viora-stack"
-          >
-            <h2 style={{ margin: 0, fontSize: "1.1rem" }}>
+          <section className="viora-card viora-stack">
+            <h2 className="viora-section-heading">
               Classroom Announcements ({announcements.length})
             </h2>
             {announcements.length === 0 ? (
-              <p className="viora-muted" style={{ margin: 0 }}>
+              <p className="viora-field-hint" style={{ margin: 0 }}>
                 No announcements have been posted in your classrooms yet.
               </p>
             ) : (
-              <div className="viora-stack">
+              <div className="viora-stack" style={{ gap: "0.75rem" }}>
                 {announcements.map((a) => (
-                  <div
-                    key={a.id}
-                    style={{
-                      border: "1px solid #e2e8f0",
-                      borderRadius: "12px",
-                      padding: "1rem",
-                      background: "#f8fafc",
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        flexWrap: "wrap",
-                        gap: "0.5rem",
-                      }}
-                    >
-                      <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                  <div key={a.id} className="viora-subpanel-card">
+                    <div className="viora-row" style={{ justifyContent: "space-between" }}>
+                      <div className="viora-row" style={{ gap: "0.5rem" }}>
                         <strong>{a.title}</strong>
                         {a.pinned && <StatusBadge tone="brand">Pinned</StatusBadge>}
                       </div>
-                      <span style={{ fontSize: "0.78rem", color: "#64748b" }}>
+                      <span className="viora-field-hint">
                         {a.classroomName} · {a.author_name} ·{" "}
                         {new Date(a.created_at).toLocaleString()}
                       </span>
                     </div>
-                    <p style={{ margin: "0.55rem 0 0", whiteSpace: "pre-wrap", color: "#334155" }}>
+                    <p className="viora-list-body" style={{ margin: "0.55rem 0 0", whiteSpace: "pre-wrap" }}>
                       {a.body}
                     </p>
                   </div>
@@ -873,67 +666,49 @@ export function StudentInstitutionalDashboard({
         )}
 
         {!loading && !error && tab === "profile" && (
-          <section
-            style={{
-              background: "#ffffff",
-              borderRadius: "16px",
-              border: "1px solid #e2e8f0",
-              padding: "1.35rem",
-            }}
-            className="viora-stack"
-          >
-            <h2 style={{ margin: 0, fontSize: "1.1rem" }}>My Academic Profile</h2>
-            <div className="viora-grid viora-grid-2">
-              <div>
-                <div style={{ fontSize: "0.78rem", color: "#64748b" }}>Full Name</div>
-                <strong>
-                  {profile?.display_name ?? auth.user?.display_name ?? "—"}
-                </strong>
+          <section className="viora-card viora-stack">
+            <h2 className="viora-section-heading">My Academic Profile</h2>
+            <div className="viora-grid-2">
+              <div className="viora-stat-cell">
+                <div className="viora-stat-label">Full Name</div>
+                <strong>{profile?.display_name ?? auth.user?.display_name ?? "—"}</strong>
               </div>
-              <div>
-                <div style={{ fontSize: "0.78rem", color: "#64748b" }}>Login Email</div>
+              <div className="viora-stat-cell">
+                <div className="viora-stat-label">Login Email</div>
                 <strong>{profile?.email ?? "—"}</strong>
               </div>
-              <div>
-                <div style={{ fontSize: "0.78rem", color: "#64748b" }}>Roll Number</div>
+              <div className="viora-stat-cell">
+                <div className="viora-stat-label">Roll Number</div>
                 <strong>{profile?.roll_number ?? "—"}</strong>
               </div>
-              <div>
-                <div style={{ fontSize: "0.78rem", color: "#64748b" }}>Department</div>
+              <div className="viora-stat-cell">
+                <div className="viora-stat-label">Department</div>
                 <strong>
                   {profile?.department_name ?? homeroomSection?.department_name ?? "—"}
                 </strong>
               </div>
-              <div>
-                <div style={{ fontSize: "0.78rem", color: "#64748b" }}>
-                  Academic Year & Semester
-                </div>
+              <div className="viora-stat-cell">
+                <div className="viora-stat-label">Academic Year &amp; Semester</div>
                 <strong>{semesterLabel}</strong>
               </div>
-              <div>
-                <div style={{ fontSize: "0.78rem", color: "#64748b" }}>Section</div>
+              <div className="viora-stat-cell">
+                <div className="viora-stat-label">Section</div>
                 <strong>{sectionLabel}</strong>
               </div>
-              <div>
-                <div style={{ fontSize: "0.78rem", color: "#64748b" }}>
-                  Homeroom Teacher
-                </div>
+              <div className="viora-stat-cell">
+                <div className="viora-stat-label">Homeroom Teacher</div>
                 <strong>{homeroomTeacherLabel}</strong>
               </div>
-              <div>
-                <div style={{ fontSize: "0.78rem", color: "#64748b" }}>Phone</div>
+              <div className="viora-stat-cell">
+                <div className="viora-stat-label">Phone</div>
                 <strong>{profile?.phone ?? "—"}</strong>
               </div>
-              <div>
-                <div style={{ fontSize: "0.78rem", color: "#64748b" }}>
-                  Contact Email
-                </div>
+              <div className="viora-stat-cell">
+                <div className="viora-stat-label">Contact Email</div>
                 <strong>{profile?.contact_email ?? "—"}</strong>
               </div>
-              <div>
-                <div style={{ fontSize: "0.78rem", color: "#64748b" }}>
-                  Guardian Contact
-                </div>
+              <div className="viora-stat-cell">
+                <div className="viora-stat-label">Guardian Contact</div>
                 <strong>{profile?.guardian_contact ?? "—"}</strong>
               </div>
             </div>

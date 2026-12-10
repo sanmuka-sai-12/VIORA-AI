@@ -50,6 +50,7 @@ import {
   type AssignedResponsibilitiesFlags,
 } from "./tenant/navigation";
 import { TenantProvider, useTenant } from "./tenant/TenantContext";
+import { ThemeProvider } from "./theme/ThemeContext";
 
 function initialMembershipInviteToken(): string | null {
   const url = new URL(window.location.href);
@@ -489,11 +490,13 @@ function PortalRouter() {
 export function App() {
   return (
     <ErrorBoundary>
-      <AuthProvider>
-        <TenantProvider>
-          <PortalRouter />
-        </TenantProvider>
-      </AuthProvider>
+      <ThemeProvider>
+        <AuthProvider>
+          <TenantProvider>
+            <PortalRouter />
+          </TenantProvider>
+        </AuthProvider>
+      </ThemeProvider>
     </ErrorBoundary>
   );
 }

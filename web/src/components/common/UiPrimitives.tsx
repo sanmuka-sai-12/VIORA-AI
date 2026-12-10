@@ -1,5 +1,59 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { NormalizedApiError } from "../../api/client";
+import { useTheme } from "../../theme/ThemeContext";
+import type { ThemePreference } from "../../theme/themeState";
+import { MonitorIcon, MoonIcon, SunIcon } from "../learning/LearningIcons";
+
+export function ThemeToggleButton({ compact = false }: { compact?: boolean }) {
+  const { resolvedTheme, toggleLightDark } = useTheme();
+  const isDark = resolvedTheme === "dark";
+  return (
+    <button
+      type="button"
+      className={compact ? "viora-icon-btn" : "viora-btn viora-btn-sm"}
+      onClick={toggleLightDark}
+      aria-label={`Switch to ${isDark ? "light" : "dark"} theme`}
+      title={`Current theme: ${resolvedTheme}. Click to switch to ${isDark ? "light" : "dark"} mode.`}
+    >
+      {isDark ? <SunIcon /> : <MoonIcon />}
+      {!compact && <span>{isDark ? "Light" : "Dark"}</span>}
+    </button>
+  );
+}
+
+export function ThemePreferenceControl() {
+  const { preference, setPreference } = useTheme();
+  const options: ReadonlyArray<{
+    id: ThemePreference;
+    label: string;
+    icon: ReactNode;
+  }> = [
+    { id: "light", label: "Light", icon: <SunIcon /> },
+    { id: "dark", label: "Dark", icon: <MoonIcon /> },
+    { id: "system", label: "System", icon: <MonitorIcon /> },
+  ];
+
+  return (
+    <div className="viora-segmented" role="radiogroup" aria-label="Appearance theme">
+      {options.map((opt) => {
+        const active = preference === opt.id;
+        return (
+          <button
+            key={opt.id}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            className={`viora-segmented-btn ${active ? "is-active" : ""}`}
+            onClick={() => setPreference(opt.id)}
+          >
+            {opt.icon}
+            <span>{opt.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export type BannerTone = "error" | "warning" | "success" | "info";
 

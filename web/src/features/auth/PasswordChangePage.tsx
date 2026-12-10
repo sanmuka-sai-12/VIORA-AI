@@ -6,6 +6,7 @@ import {
   FormField,
   PageHeader,
   SectionCard,
+  ThemePreferenceControl,
   UuidChip,
 } from "../../components/common/UiPrimitives";
 import { deriveRoleFlags } from "../../tenant/navigation";
@@ -125,6 +126,15 @@ export function PasswordChangePage() {
           </div>
         </SectionCard>
       )}
+
+      <SectionCard
+        title="Appearance"
+        subtitle="Choose how VIORA Focus Studio looks across sessions. Preference is stored locally in this browser."
+      >
+        <div className="viora-stack" style={{ gap: "0.6rem" }}>
+          <ThemePreferenceControl />
+        </div>
+      </SectionCard>
 
       <SectionCard
         title="Change Password"

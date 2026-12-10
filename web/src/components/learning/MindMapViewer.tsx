@@ -14,18 +14,31 @@ import {
 } from "../../utils/exportUtils";
 import { RichAcademicContent } from "../common/RichAcademicContent";
 import { StatusBadge } from "../common/UiPrimitives";
+import { useTheme } from "../../theme/ThemeContext";
 import { buildMindMapLayout, getNodeBreadcrumb } from "./mindMapLayout";
 
-const DEPTH_PALETTE: ReadonlyArray<{
+const LIGHT_DEPTH_PALETTE: ReadonlyArray<{
   fill: string;
   stroke: string;
   text: string;
 }> = [
-  { fill: "#1d4ed8", stroke: "#1e40af", text: "#ffffff" },
-  { fill: "#eff6ff", stroke: "#60a5fa", text: "#1e3a8a" },
-  { fill: "#f8fafc", stroke: "#94a3b8", text: "#0f172a" },
-  { fill: "#f0fdf4", stroke: "#4ade80", text: "#14532d" },
-  { fill: "#faf5ff", stroke: "#c084fc", text: "#581c87" },
+  { fill: "#4338A8", stroke: "#372D90", text: "#FFFFFF" },
+  { fill: "#EEEDFC", stroke: "#818CF8", text: "#182039" },
+  { fill: "#FFFFFF", stroke: "#C6CDDE", text: "#182039" },
+  { fill: "#ECFDF5", stroke: "#34D399", text: "#14532D" },
+  { fill: "#F5F3FF", stroke: "#C084FC", text: "#4C1D95" },
+];
+
+const DARK_DEPTH_PALETTE: ReadonlyArray<{
+  fill: string;
+  stroke: string;
+  text: string;
+}> = [
+  { fill: "#4338A8", stroke: "#7C74E8", text: "#FFFFFF" },
+  { fill: "#282447", stroke: "#7C74E8", text: "#EDF0FA" },
+  { fill: "#1E273B", stroke: "#43506B", text: "#EDF0FA" },
+  { fill: "#0E2B20", stroke: "#22C55E", text: "#86EFAC" },
+  { fill: "#261C3B", stroke: "#A855F7", text: "#E9D5FF" },
 ];
 
 export interface MindMapViewerProps {
@@ -33,6 +46,14 @@ export interface MindMapViewerProps {
 }
 
 export function MindMapViewer({ graph }: MindMapViewerProps) {
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === "dark";
+  const depthPalette = isDark ? DARK_DEPTH_PALETTE : LIGHT_DEPTH_PALETTE;
+  const edgeStroke = isDark ? "#52607D" : "#94A3B8";
+  const edgeTextFill = isDark ? "#A0ABC2" : "#475569";
+  const selectedStroke = isDark ? "#EDF0FA" : "#182039";
+  const accentColor = isDark ? "#7C74E8" : "#4338A8";
+  const collapseFill = isDark ? "#171E2E" : "#FFFFFF";
   const containerRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
@@ -267,7 +288,7 @@ export function MindMapViewer({ graph }: MindMapViewerProps) {
                   <path
                     d={d}
                     fill="none"
-                    stroke="#94a3b8"
+                    stroke={edgeStroke}
                     strokeWidth={2}
                   />
                   {edge.relation && (
@@ -276,7 +297,7 @@ export function MindMapViewer({ graph }: MindMapViewerProps) {
                       y={(edge.fromY + edge.toY) / 2 - 5}
                       textAnchor="middle"
                       fontSize="10"
-                      fill="#475569"
+                      fill={edgeTextFill}
                       fontWeight="500"
                     >
                       {edge.relation}
@@ -289,7 +310,7 @@ export function MindMapViewer({ graph }: MindMapViewerProps) {
             {layout.nodes.map((placed) => {
               const { node } = placed;
               const palette =
-                DEPTH_PALETTE[Math.min(node.depth, DEPTH_PALETTE.length - 1)];
+                depthPalette[Math.min(node.depth, depthPalette.length - 1)];
               const isSelected = node.node_id === selectedNode?.node_id;
               const labelShort =
                 node.label.length > 26
@@ -310,7 +331,7 @@ export function MindMapViewer({ graph }: MindMapViewerProps) {
                     rx={10}
                     ry={10}
                     fill={palette.fill}
-                    stroke={isSelected ? "#0f172a" : palette.stroke}
+                    stroke={isSelected ? selectedStroke : palette.stroke}
                     strokeWidth={isSelected ? 2.6 : 1.5}
                   />
                   <text
@@ -336,8 +357,8 @@ export function MindMapViewer({ graph }: MindMapViewerProps) {
                         width={32}
                         height={20}
                         rx={10}
-                        fill={placed.isCollapsed ? "#1d4ed8" : "#ffffff"}
-                        stroke="#1d4ed8"
+                        fill={placed.isCollapsed ? accentColor : collapseFill}
+                        stroke={accentColor}
                         strokeWidth={1.2}
                       />
                       <text
@@ -346,7 +367,7 @@ export function MindMapViewer({ graph }: MindMapViewerProps) {
                         textAnchor="middle"
                         fontSize="10.5"
                         fontWeight="700"
-                        fill={placed.isCollapsed ? "#ffffff" : "#1d4ed8"}
+                        fill={placed.isCollapsed ? "#FFFFFF" : accentColor}
                       >
                         {placed.isCollapsed
                           ? `+${placed.hiddenDescendantCount}`
@@ -381,7 +402,13 @@ export function MindMapViewer({ graph }: MindMapViewerProps) {
 
           {selectedNode.key_formula && (
             <div style={{ marginTop: "0.35rem" }}>
-              <RichAcademicContent content={`$$\n${selectedNode.key_formula}\n$$`} />
+              <RichAcademicContent
+                content={
+                  /^\s*(?:\$\$|\\\[|\$|\\\()/.test(selectedNode.key_formula)
+                    ? selectedNode.key_formula
+                    : `$$\n${selectedNode.key_formula}\n$$`
+                }
+              />
             </div>
           )}
         </div>

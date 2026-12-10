@@ -142,6 +142,18 @@ export function PracticeQuizViewer({
 
       {takingNewAttempt ? (
         <div className="viora-quiz-questions">
+          <div className="viora-progress-track" aria-hidden="true">
+            <div
+              className="viora-progress-fill"
+              style={{
+                width: `${
+                  quiz.questions.length > 0
+                    ? Math.round((Object.keys(answers).length / quiz.questions.length) * 100)
+                    : 0
+                }%`,
+              }}
+            />
+          </div>
           {quiz.questions.map((q, qIdx) => {
             const chosen = answers[q.question_id];
             return (

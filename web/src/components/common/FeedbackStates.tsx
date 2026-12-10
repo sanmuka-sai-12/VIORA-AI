@@ -1,22 +1,36 @@
 import type React from "react";
 
-export function LoadingSpinner({ message = "Loading..." }: { message?: string }) {
+export function SkeletonBlock({
+  width = "100%",
+  height = "1rem",
+  radius = "var(--radius-sm)",
+}: {
+  width?: string;
+  height?: string;
+  radius?: string;
+}) {
   return (
-    <div style={{ padding: "2rem", textAlign: "center", color: "var(--color-text-muted)" }}>
-      <div
-        style={{
-          display: "inline-block",
-          width: "24px",
-          height: "24px",
-          border: "3px solid var(--color-border)",
-          borderTopColor: "var(--color-brand-accent)",
-          borderRadius: "50%",
-          animation: "spin 1s linear infinite",
-          marginBottom: "0.5rem",
-        }}
-      />
-      <style>{`@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }`}</style>
-      <div>{message}</div>
+    <div
+      className="viora-skeleton"
+      aria-hidden="true"
+      style={{ width, height, borderRadius: radius }}
+    />
+  );
+}
+
+export function LoadingSpinner({
+  message = "Loading...",
+}: {
+  message?: string;
+}) {
+  return (
+    <div className="viora-loading-panel" role="status" aria-live="polite">
+      <div className="viora-spinner" aria-hidden="true" />
+      <div className="viora-loading-label">{message}</div>
+      <div className="viora-skeleton-lines" aria-hidden="true">
+        <SkeletonBlock width="72%" height="12px" />
+        <SkeletonBlock width="48%" height="12px" />
+      </div>
     </div>
   );
 }
@@ -31,28 +45,11 @@ export function ErrorState({
   onRetry?: () => void;
 }) {
   return (
-    <div
-      role="alert"
-      style={{
-        padding: "2rem",
-        background: "var(--color-bg-surface)",
-        border: "1px solid var(--color-border)",
-        borderRadius: "var(--radius-md)",
-        textAlign: "center",
-      }}
-    >
-      <h3 style={{ color: "var(--color-danger)", marginBottom: "0.5rem" }}>{title}</h3>
-      {message && <p style={{ color: "var(--color-text-muted)", marginBottom: "1rem" }}>{message}</p>}
+    <div role="alert" className="viora-state-panel is-error">
+      <h3 className="viora-state-title is-error">{title}</h3>
+      {message && <p className="viora-state-desc">{message}</p>}
       {onRetry && (
-        <button
-          onClick={onRetry}
-          style={{
-            padding: "0.5rem 1rem",
-            background: "var(--color-bg-subtle)",
-            border: "1px solid var(--color-border)",
-            borderRadius: "var(--radius-sm)",
-          }}
-        >
+        <button type="button" className="viora-btn viora-btn-sm" onClick={onRetry}>
           Try Again
         </button>
       )}
@@ -70,18 +67,9 @@ export function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div
-      role="alert"
-      style={{
-        padding: "3rem 1.5rem",
-        background: "var(--color-bg-surface)",
-        border: "1px dashed var(--color-border)",
-        borderRadius: "var(--radius-md)",
-        textAlign: "center",
-      }}
-    >
-      <h3 style={{ marginBottom: "0.5rem" }}>{title}</h3>
-      <p style={{ color: "var(--color-text-muted)", marginBottom: "1rem" }}>{description}</p>
+    <div role="status" className="viora-state-panel">
+      <h3 className="viora-state-title">{title}</h3>
+      <p className="viora-state-desc">{description}</p>
       {action}
     </div>
   );

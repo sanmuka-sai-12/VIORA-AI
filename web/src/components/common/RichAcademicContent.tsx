@@ -1,64 +1,13 @@
 import { useState } from "react";
-import katex from "katex";
 import "katex/dist/katex.min.css";
+import { renderKatexSafely } from "./latexRenderer";
 import {
   parseAcademicBlocks,
   parseInlineSegments,
   type InlineSegment,
 } from "./richContentParser";
 
-type KatexRenderResult =
-  | { ok: true; html: string }
-  | { ok: false; fallback: string };
-
-const LATEX_FALLBACK_SYMBOLS: ReadonlyArray<[RegExp, string]> = [
-  [/\\cdot\b/g, " · "],
-  [/\\times\b/g, " × "],
-  [/\\div\b/g, " ÷ "],
-  [/\\pm\b/g, " ± "],
-  [/\\leq?\b/g, " ≤ "],
-  [/\\geq?\b/g, " ≥ "],
-  [/\\neq?\b/g, " ≠ "],
-  [/\\approx\b/g, " ≈ "],
-  [/\\rightarrow\b|\\to\b/g, " → "],
-  [/\\infty\b/g, "∞"],
-  [/\\left\s*/g, ""],
-  [/\\right\s*/g, ""],
-];
-
-export function formatMathFallbackText(latex: string): string {
-  let clean = latex.trim();
-  clean = clean.replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, "($1)/($2)");
-  clean = clean.replace(/\\sqrt\{([^{}]+)\}/g, "√($1)");
-  for (const [pattern, replacement] of LATEX_FALLBACK_SYMBOLS) {
-    clean = clean.replace(pattern, replacement);
-  }
-  return clean.replace(/\s{2,}/g, " ").trim();
-}
-
-export function renderKatexSafely(
-  latex: string,
-  displayMode: boolean,
-): KatexRenderResult {
-  const trimmed = latex.trim();
-  if (!trimmed) {
-    return { ok: false, fallback: "" };
-  }
-  try {
-    const html = katex.renderToString(trimmed, {
-      displayMode,
-      throwOnError: true,
-      strict: "ignore",
-      output: "html",
-    });
-    if (!html || html.includes("katex-error")) {
-      return { ok: false, fallback: formatMathFallbackText(trimmed) };
-    }
-    return { ok: true, html };
-  } catch {
-    return { ok: false, fallback: formatMathFallbackText(trimmed) };
-  }
-}
+export { formatMathFallbackText, renderKatexSafely } from "./latexRenderer";
 
 function InlineRichText({
   text,
@@ -95,12 +44,30 @@ function InlineRichText({
             </code>
           );
         }
-        const rendered = renderKatexSafely(seg.latex, false);
+        const rendered = renderKatexSafely(seg.latex, Boolean(seg.display));
         if (!rendered.ok) {
           return (
-            <code key={idx} className="viora-math-fallback-inline">
+            <code
+              key={idx}
+              className={
+                seg.display
+                  ? "viora-math-fallback-block"
+                  : "viora-math-fallback-inline"
+              }
+            >
               {rendered.fallback}
             </code>
+          );
+        }
+        if (seg.display) {
+          return (
+            <span
+              key={idx}
+              className="viora-math-block is-inline-display"
+              dangerouslySetInnerHTML={{
+                __html: rendered.html,
+              }}
+            />
           );
         }
         return (
@@ -234,6 +201,35 @@ export function RichAcademicContent({ content }: { content: string }) {
                 __html: rendered.html,
               }}
             />
+          );
+        }
+
+        if (block.kind === "table") {
+          return (
+            <div key={idx} className="viora-rich-table-wrap">
+              <table className="viora-rich-table">
+                <thead>
+                  <tr>
+                    {block.headers.map((header, hIdx) => (
+                      <th key={hIdx}>
+                        <InlineRichText text={header} />
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {block.rows.map((row, rIdx) => (
+                    <tr key={rIdx}>
+                      {row.map((cell, cIdx) => (
+                        <td key={cIdx}>
+                          <InlineRichText text={cell} />
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           );
         }
 

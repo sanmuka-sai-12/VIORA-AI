@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { normalizeApiError } from "../../api/client";
 import { AlertBanner, FormField, SectionCard } from "../../components/common/UiPrimitives";
+import { EyeIcon, EyeOffIcon } from "../../components/learning/LearningIcons";
 import {
   clearUrlFragmentAndQuery,
   extractInvitationTokenHashFromHref,
@@ -33,6 +34,7 @@ export function ActivationPage({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activated, setActivated] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => {
     if (initialTokenHash && !tokenHash && !activationToken && !activated) {
@@ -91,7 +93,17 @@ export function ActivationPage({
   };
 
   return (
-    <div style={{ maxWidth: "460px", margin: "2rem auto" }}>
+    <div className="viora-auth-wrap">
+      <div className="viora-auth-brand">
+        <span className="viora-auth-mark" aria-hidden="true">
+          V
+        </span>
+        <div>
+          <div className="viora-auth-brand-name">VIORA</div>
+          <div className="viora-auth-brand-sub">Managed Account Activation</div>
+        </div>
+      </div>
+
       <SectionCard
         title="Activate Managed Account"
         subtitle="Confirm your invitation and set a password to activate your institutional membership."
@@ -130,22 +142,32 @@ export function ActivationPage({
             )}
 
             <FormField label="New password (12+ characters)" htmlFor="activate-password">
-              <input
-                id="activate-password"
-                type="password"
-                className="viora-input"
-                autoComplete="new-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                disabled={submitting || (!tokenHash && !activationToken)}
-                required
-              />
+              <div className="viora-password-wrap">
+                <input
+                  id="activate-password"
+                  type={showPassword ? "text" : "password"}
+                  className="viora-input"
+                  autoComplete="new-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  disabled={submitting || (!tokenHash && !activationToken)}
+                  required
+                />
+                <button
+                  type="button"
+                  className="viora-password-toggle"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  onClick={() => setShowPassword((prev) => !prev)}
+                >
+                  {showPassword ? <EyeOffIcon /> : <EyeIcon />}
+                </button>
+              </div>
             </FormField>
 
             <FormField label="Confirm password" htmlFor="activate-confirm">
               <input
                 id="activate-confirm"
-                type="password"
+                type={showPassword ? "text" : "password"}
                 className="viora-input"
                 autoComplete="new-password"
                 value={confirmPassword}

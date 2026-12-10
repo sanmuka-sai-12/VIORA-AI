@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { normalizeApiError } from "../../api/client";
 import { useAuth } from "../../auth/AuthContext";
 import { AlertBanner, FormField, SectionCard } from "../../components/common/UiPrimitives";
+import { EyeIcon, EyeOffIcon } from "../../components/learning/LearningIcons";
 
 function initialInviteTokenFromUrl(): string {
   if (typeof window === "undefined") return "";
@@ -31,6 +32,8 @@ export function LoginPage() {
 
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showInvitePassword, setShowInvitePassword] = useState(false);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -121,13 +124,23 @@ export function LoginPage() {
   };
 
   return (
-    <div style={{ maxWidth: "460px", margin: "2rem auto" }}>
+    <div className="viora-auth-wrap">
+      <div className="viora-auth-brand">
+        <span className="viora-auth-mark" aria-hidden="true">
+          V
+        </span>
+        <div>
+          <div className="viora-auth-brand-name">VIORA</div>
+          <div className="viora-auth-brand-sub">AI Academic Workspace</div>
+        </div>
+      </div>
+
       <SectionCard
-        title={mode === "login" ? "Sign in to VIORA-AI" : "Accept Institution Invitation"}
+        title={mode === "login" ? "Welcome back" : "Accept Institution Invitation"}
         subtitle={
           mode === "login"
-            ? "Use your institution-verified email or phone credential."
-            : "New accounts can set a first password after trusted email verification. Existing accounts must sign in to accept membership."
+            ? "Sign in with your institution-verified email or phone credential."
+            : "Set your password to activate a newly invited institutional account."
         }
       >
         {mode === "login" ? (
@@ -199,16 +212,26 @@ export function LoginPage() {
             </FormField>
 
             <FormField label="Password" htmlFor="login-password">
-              <input
-                id="login-password"
-                type="password"
-                className="viora-input"
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                disabled={submitting}
-                required
-              />
+              <div className="viora-password-wrap">
+                <input
+                  id="login-password"
+                  type={showPassword ? "text" : "password"}
+                  className="viora-input"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  disabled={submitting}
+                  required
+                />
+                <button
+                  type="button"
+                  className="viora-password-toggle"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  onClick={() => setShowPassword((prev) => !prev)}
+                >
+                  {showPassword ? <EyeOffIcon /> : <EyeIcon />}
+                </button>
+              </div>
             </FormField>
 
             <button
@@ -259,22 +282,32 @@ export function LoginPage() {
             </FormField>
 
             <FormField label="New Password (12+ chars)" htmlFor="invite-password">
-              <input
-                id="invite-password"
-                type="password"
-                className="viora-input"
-                autoComplete="new-password"
-                value={invitePassword}
-                onChange={(e) => setInvitePassword(e.target.value)}
-                disabled={submitting}
-                required
-              />
+              <div className="viora-password-wrap">
+                <input
+                  id="invite-password"
+                  type={showInvitePassword ? "text" : "password"}
+                  className="viora-input"
+                  autoComplete="new-password"
+                  value={invitePassword}
+                  onChange={(e) => setInvitePassword(e.target.value)}
+                  disabled={submitting}
+                  required
+                />
+                <button
+                  type="button"
+                  className="viora-password-toggle"
+                  aria-label={showInvitePassword ? "Hide password" : "Show password"}
+                  onClick={() => setShowInvitePassword((prev) => !prev)}
+                >
+                  {showInvitePassword ? <EyeOffIcon /> : <EyeIcon />}
+                </button>
+              </div>
             </FormField>
 
             <FormField label="Confirm Password" htmlFor="invite-confirm">
               <input
                 id="invite-confirm"
-                type="password"
+                type={showInvitePassword ? "text" : "password"}
                 className="viora-input"
                 autoComplete="new-password"
                 value={inviteConfirm}

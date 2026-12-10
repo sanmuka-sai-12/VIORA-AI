@@ -12,7 +12,7 @@ import {
   type AssignedResponsibilitiesFlags,
   type NavItemDescriptor,
 } from "../../tenant/navigation";
-import { StatusBadge } from "../common/UiPrimitives";
+import { StatusBadge, ThemeToggleButton } from "../common/UiPrimitives";
 
 export interface AppShellProps {
   children: ReactNode;
@@ -168,17 +168,15 @@ export function AppShell({
         </div>
 
         <div className="viora-header-right">
+          <ThemeToggleButton compact />
           {authenticated && user ? (
             <>
               {renderRoleBadges()}
-              <span
-                style={{
-                  fontSize: "0.85rem",
-                  fontWeight: 600,
-                  color: "var(--color-text-main)",
-                }}
-              >
-                {user.display_name}
+              <span className="viora-user-chip">
+                <span className="viora-avatar-circle viora-avatar-sm" aria-hidden="true">
+                  {(user.display_name || "U").slice(0, 1).toUpperCase()}
+                </span>
+                <span>{user.display_name}</span>
               </span>
               <button
                 type="button"
@@ -211,6 +209,13 @@ export function AppShell({
       </header>
 
       <div className="viora-body-frame">
+        {authenticated && mobileMenuOpen && (
+          <div
+            className="viora-drawer-scrim"
+            aria-hidden="true"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+        )}
         {authenticated && (
           <nav
             className={`viora-sidebar ${mobileMenuOpen ? "is-open" : ""}`}

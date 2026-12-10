@@ -30,19 +30,29 @@ import {
   exportAcademicPdf,
   renderMarkdownMathToHtml,
 } from "../../utils/pdfExport";
-import { StatusBadge } from "../../components/common/UiPrimitives";
+import { StatusBadge, ThemePreferenceControl, ThemeToggleButton } from "../../components/common/UiPrimitives";
 import { FlashcardDeckViewer } from "../../components/learning/FlashcardDeckViewer";
+import { groupUniqueSources } from "../../components/learning/flashcardHelpers";
 import {
+  AwardIcon,
+  BookOpenIcon,
   ChatBubbleIcon,
   ChevronsRightIcon,
   DotsHorizontalIcon,
+  EditIcon,
+  FileTextIcon,
+  FlipIcon,
+  HelpCircleIcon,
   HomeIcon,
   InstitutionIcon,
+  LayersIcon,
   LibraryIcon,
   PlusIcon,
+  SearchIcon,
   SendArrowIcon,
   SidebarToggleIcon,
   StudioSparkIcon,
+  TrashIcon,
 } from "../../components/learning/LearningIcons";
 import { MindMapViewer } from "../../components/learning/MindMapViewer";
 import { PracticeExamViewer } from "../../components/learning/PracticeExamViewer";
@@ -124,6 +134,20 @@ function resourceKindLabel(kind: LearningToolKind): string {
   if (kind === "flashcards") return "Flashcards";
   if (kind === "practice_exam") return "Practice Exam";
   return "Practice Quiz";
+}
+
+function extractNoteHeadings(markdown: string): Array<{ id: string; text: string }> {
+  const headings: Array<{ id: string; text: string }> = [];
+  for (const line of markdown.split(/\r?\n/)) {
+    const match = line.match(/^#{1,2}\s+(.+)$/);
+    if (match) {
+      const clean = match[1].replace(/[*`]/g, "").trim();
+      if (clean) {
+        headings.push({ id: `sec-${headings.length}`, text: clean });
+      }
+    }
+  }
+  return headings;
 }
 
 function resourceMetaSubtitle(res: PersonalLearningStudyResource): string {
@@ -209,9 +233,15 @@ export function StudentLearningPage({
   const [showNoteDrawer, setShowNoteDrawer] = useState(false);
   const [noteTitle, setNoteTitle] = useState("");
   const [noteContent, setNoteContent] = useState("");
+  const [libraryQuery, setLibraryQuery] = useState("");
+  const [libraryFilter, setLibraryFilter] = useState<"all" | "pdf" | "image" | "text">("all");
+  const [resourceMenuOpen, setResourceMenuOpen] = useState(false);
+  const [studioSettingsOpen, setStudioSettingsOpen] = useState(false);
+  const [isNearBottom, setIsNearBottom] = useState(true);
 
   const nextIdRef = useRef((initial?.messages.length ?? 0) + 1);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const loadedScopeRef = useRef<string | null>(
@@ -361,8 +391,20 @@ export function StudentLearningPage({
   ]);
 
   useEffect(() => {
+    setResourceMenuOpen(false);
+  }, [focusedResourceId]);
+
+  useEffect(() => {
+    const el = composerRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 210)}px`;
+  }, [prompt, activeSection, sessionId]);
+
+  useEffect(() => {
+    if (!isNearBottom) return;
     threadEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-  }, [messages.length, busy]);
+  }, [messages.length, busy, isNearBottom]);
 
   if (!tenantId || !userId) return null;
 
@@ -1228,7 +1270,7 @@ export function StudentLearningPage({
                           onClick={() => void openSession(s.session_id)}
                           title={s.title}
                         >
-                          <ChatBubbleIcon style={{ flexShrink: 0, color: "#64748b" }} />
+                          <ChatBubbleIcon style={{ flexShrink: 0, color: "var(--color-text-muted)" }} />
                           <span className="viora-nav-session-title">
                             {s.title}
                           </span>
@@ -1237,23 +1279,25 @@ export function StudentLearningPage({
                           <button
                             type="button"
                             className="viora-icon-btn"
-                            style={{ width: 24, height: 24, fontSize: "0.72rem" }}
+                            style={{ width: 24, height: 24 }}
+                            aria-label="Rename session"
                             title="Rename session"
                             onClick={() => {
                               setRenamingId(s.session_id);
                               setRenameDraft(s.title);
                             }}
                           >
-                            ✎
+                            <EditIcon width={13} height={13} />
                           </button>
                           <button
                             type="button"
                             className="viora-icon-btn"
-                            style={{ width: 24, height: 24, fontSize: "0.82rem" }}
+                            style={{ width: 24, height: 24 }}
+                            aria-label="Delete session"
                             title="Delete session"
                             onClick={() => void handleDeleteSession(s.session_id)}
                           >
-                            ×
+                            <TrashIcon width={13} height={13} />
                           </button>
                         </div>
                       </>
@@ -1273,15 +1317,11 @@ export function StudentLearningPage({
             title="My Classrooms"
             style={{ marginBottom: "0.4rem" }}
           >
-            <LibraryIcon style={{ flexShrink: 0, color: "#2e42a3" }} />
+            <LibraryIcon style={{ flexShrink: 0, color: "var(--color-brand-primary)" }} />
             {!navCollapsed && (
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: "0.82rem", fontWeight: 700, color: "#1e293b" }}>
-                  My Classrooms
-                </div>
-                <div style={{ fontSize: "0.74rem", color: "#64748b" }}>
-                  Materials & announcements
-                </div>
+                <div className="viora-inst-card-title">My Classrooms</div>
+                <div className="viora-inst-card-sub">Materials &amp; announcements</div>
               </div>
             )}
           </button>
@@ -1292,21 +1332,11 @@ export function StudentLearningPage({
             onClick={() => onNavigate?.("institution")}
             title={effectiveInst?.name ?? "My Institution"}
           >
-            <InstitutionIcon style={{ flexShrink: 0, color: "#2e42a3" }} />
+            <InstitutionIcon style={{ flexShrink: 0, color: "var(--color-brand-primary)" }} />
             {!navCollapsed && (
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: "0.82rem", fontWeight: 700, color: "#1e293b" }}>
-                  My Institution
-                </div>
-                <div
-                  style={{
-                    fontSize: "0.74rem",
-                    color: "#64748b",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                  }}
-                >
+                <div className="viora-inst-card-title">My Institution</div>
+                <div className="viora-inst-card-sub is-ellipsis">
                   {effectiveInst?.name ?? "Open Institution"}
                 </div>
               </div>
@@ -1320,21 +1350,10 @@ export function StudentLearningPage({
               </span>
               {!navCollapsed && (
                 <div style={{ minWidth: 0 }}>
-                  <div
-                    style={{
-                      fontSize: "0.82rem",
-                      fontWeight: 600,
-                      color: "#0f172a",
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                    }}
-                  >
+                  <div className="viora-account-name">
                     {effectiveUser?.display_name ?? "Student"}
                   </div>
-                  <div style={{ fontSize: "0.72rem", color: "#64748b" }}>
-                    Account &amp; settings
-                  </div>
+                  <div className="viora-account-sub">Account &amp; settings</div>
                 </div>
               )}
             </div>
@@ -1352,18 +1371,22 @@ export function StudentLearningPage({
 
             {accountMenuOpen && !navCollapsed && (
               <div className="viora-account-menu" role="menu">
+                <div className="viora-account-menu-section">
+                  <div className="viora-account-menu-label">Appearance</div>
+                  <ThemePreferenceControl />
+                </div>
                 {institutions.length > 1 && onSelectInstitution && (
-                  <div style={{ padding: "0.35rem 0.5rem" }}>
+                  <div className="viora-account-menu-section">
                     <label
                       htmlFor="student-inst-switch"
-                      style={{ fontSize: "0.7rem", fontWeight: 600, color: "#64748b" }}
+                      className="viora-account-menu-label"
                     >
                       Switch Institution
                     </label>
                     <select
                       id="student-inst-switch"
                       className="viora-select"
-                      style={{ marginTop: "0.2rem", fontSize: "0.78rem" }}
+                      style={{ marginTop: "0.25rem", fontSize: "0.78rem" }}
                       value={effectiveInst?.tenant_id ?? ""}
                       onChange={(e) => {
                         setAccountMenuOpen(false);
@@ -1386,7 +1409,7 @@ export function StudentLearningPage({
                     onNavigate?.("account-password");
                   }}
                 >
-                  Change Password
+                  Account &amp; Security
                 </button>
                 <button
                   type="button"
@@ -1416,21 +1439,11 @@ export function StudentLearningPage({
             >
               Menu
             </button>
-            <span
-              style={{
-                fontSize: "0.94rem",
-                fontWeight: 600,
-                color: "#1e293b",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap",
-              }}
-            >
-              {topBarTitle}
-            </span>
+            <span className="viora-topbar-title">{topBarTitle}</span>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: "0.55rem" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+            <ThemeToggleButton compact />
             {activeSection === "home" && !isHomepage && !isActiveTimedExam && !studioOpen && (
               <button
                 type="button"
@@ -1453,316 +1466,456 @@ export function StudentLearningPage({
         )}
 
         {/* VIEW 1: My Library */}
-        {activeSection === "library" ? (
-          <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "1.5rem" }}>
-            <div style={{ maxWidth: 860, margin: "0 auto", display: "grid", gap: "1rem" }}>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  flexWrap: "wrap",
-                  gap: "0.6rem",
-                }}
-              >
-                <div>
-                  <h1 style={{ margin: 0, fontSize: "1.35rem", color: "#0f172a" }}>
-                    My Library
-                  </h1>
-                  <p className="viora-field-hint" style={{ marginTop: "0.2rem" }}>
-                    Private PDFs, images (OCR), and study notes saved to your account.
-                  </p>
-                </div>
-                <div className="viora-row" style={{ gap: "0.5rem" }}>
-                  <button
-                    type="button"
-                    className="viora-btn viora-btn-sm viora-btn-primary"
-                    disabled={Boolean(uploadingLabel)}
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    + Upload PDF / Image
-                  </button>
-                  <button
-                    type="button"
-                    className="viora-btn viora-btn-sm"
-                    disabled={Boolean(uploadingLabel)}
-                    onClick={() => setShowNoteDrawer((prev) => !prev)}
-                  >
-                    + Paste Text Note
-                  </button>
-                </div>
-              </div>
-
-              {uploadingLabel && (
-                <p className="viora-field-hint" role="status">
-                  {uploadingLabel}
-                </p>
-              )}
-              {renderNoteDrawer()}
-
-              {library.length === 0 ? (
-                <div
-                  style={{
-                    border: "1px dashed #cbd5e1",
-                    borderRadius: 12,
-                    padding: "2rem",
-                    textAlign: "center",
-                    color: "#64748b",
-                  }}
-                >
-                  No personal study materials yet. Upload a PDF, image, or text note to get started.
-                </div>
-              ) : (
-                <div style={{ display: "grid", gap: "0.65rem" }}>
-                  {library.map((item) => (
-                    <div
-                      key={item.attachment_id}
-                      style={{
-                        border: "1px solid #e2e8f0",
-                        borderRadius: 12,
-                        padding: "0.85rem 1rem",
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        gap: "0.75rem",
-                        flexWrap: "wrap",
-                      }}
-                    >
-                      <div style={{ minWidth: 0, flex: 1 }}>
-                        <div style={{ fontWeight: 600, fontSize: "0.92rem", color: "#0f172a" }}>
-                          {item.title}
-                        </div>
-                        <div className="viora-row" style={{ gap: "0.4rem", marginTop: "0.25rem", flexWrap: "wrap" }}>
-                          <StatusBadge tone="neutral">{attachmentKindLabel(item)}</StatusBadge>
-                          <StatusBadge tone={attachmentTone(item.status)}>
-                            {attachmentStatusLabel(item.status)}
-                          </StatusBadge>
-                          <span className="viora-field-hint">
-                            {item.page_count} page{item.page_count === 1 ? "" : "s"} ·{" "}
-                            {formatShortDate(item.created_at)}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="viora-row" style={{ gap: "0.45rem" }}>
-                        <button
-                          type="button"
-                          className="viora-btn viora-btn-sm viora-btn-primary"
-                          disabled={item.status === "unreadable"}
-                          onClick={() => handleUseLibraryItem(item)}
-                        >
-                          Use in Session
-                        </button>
-                        <button
-                          type="button"
-                          className="viora-btn viora-btn-sm"
-                          onClick={() => void handleDeleteLibraryItem(item.attachment_id)}
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        ) : focusedResource ? (
-          /* VIEW 2: Focused Resource / Practice Exam Mode */
-          <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "1.25rem 1.5rem 2.5rem" }}>
-            <div style={{ maxWidth: 920, margin: "0 auto", display: "grid", gap: "1rem" }}>
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  flexWrap: "wrap",
-                  gap: "0.5rem",
-                }}
-              >
-                <button
-                  type="button"
-                  className="viora-btn viora-btn-sm"
-                  onClick={() => setFocusedResourceId(null)}
-                >
-                  ‹ Back to learning session
-                </button>
-
-                {!isActiveTimedExam && (
-                  <div className="viora-row" style={{ gap: "0.4rem" }}>
-                    <button
-                      type="button"
-                      className="viora-btn viora-btn-sm"
-                      disabled={busy || Boolean(generatingTool)}
-                      onClick={() => void handleCopyResource(focusedResource)}
-                    >
-                      {copiedResourceId === focusedResource.resource_id
-                        ? "Copied"
-                        : "Copy"}
-                    </button>
-                    <button
-                      type="button"
-                      className="viora-btn viora-btn-sm"
-                      disabled={busy || Boolean(generatingTool)}
-                      onClick={() =>
-                        void handleGenerateResource(focusedResource.tool_kind, {
-                          replaceResourceId: focusedResource.resource_id,
-                          overrideTopic: focusedResource.focus_topic,
-                        })
-                      }
-                    >
-                      Regenerate
-                    </button>
-                    <button
-                      type="button"
-                      className="viora-btn viora-btn-sm"
-                      disabled={busy || Boolean(generatingTool)}
-                      onClick={() => void handleDeleteResource(focusedResource.resource_id)}
-                    >
-                      Delete
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              <div className="viora-resource-card">
-                <div className="viora-resource-head">
+        {activeSection === "library" ? (() => {
+          const normalizedQuery = libraryQuery.trim().toLowerCase();
+          const filteredLibrary = library.filter((item) => {
+            if (libraryFilter !== "all" && item.kind !== libraryFilter) {
+              return false;
+            }
+            if (normalizedQuery && !item.title.toLowerCase().includes(normalizedQuery)) {
+              return false;
+            }
+            return true;
+          });
+          return (
+            <div className="viora-library-scroll">
+              <div className="viora-library-inner">
+                <div className="viora-library-head">
                   <div>
-                    <h2 style={{ margin: 0, fontSize: "1.25rem", color: "#0f172a" }}>
-                      {focusedResource.title}
-                    </h2>
-                    <div className="viora-row" style={{ marginTop: "0.35rem", flexWrap: "wrap" }}>
-                      <StatusBadge tone="brand">
-                        {resourceKindLabel(focusedResource.tool_kind)}
-                      </StatusBadge>
-                      <StatusBadge tone="neutral">
-                        {formatResourceScope(focusedResource.source_scope)}
-                      </StatusBadge>
-                      {focusedResource.truncated && (
-                        <StatusBadge tone="warning">
-                          Incomplete Output (Length Limit)
-                        </StatusBadge>
-                      )}
-                    </div>
+                    <h1 className="viora-library-title">My Library</h1>
+                    <p className="viora-field-hint" style={{ marginTop: "0.2rem" }}>
+                      Private PDFs, OCR images, and study notes saved to your personal learning workspace.
+                    </p>
                   </div>
-                  {(focusedResource.tool_kind === "study_notes" ||
-                    focusedResource.tool_kind === "academic_insights") && (
+                  <div className="viora-row" style={{ gap: "0.5rem" }}>
+                    <button
+                      type="button"
+                      className="viora-btn viora-btn-sm viora-btn-primary"
+                      disabled={Boolean(uploadingLabel)}
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      <PlusIcon width={14} height={14} />
+                      Upload PDF / Image
+                    </button>
                     <button
                       type="button"
                       className="viora-btn viora-btn-sm"
-                      onClick={() => {
-                        exportAcademicPdf({
-                          title: focusedResource.title,
-                          subtitle: resourceKindLabel(focusedResource.tool_kind),
-                          metadata: [
-                            { label: "Scope", value: formatResourceScope(focusedResource.source_scope) },
-                            { label: "Created", value: new Date(focusedResource.created_at).toLocaleString() },
-                          ],
-                          bodyHtml: renderMarkdownMathToHtml(focusedResource.content),
-                          sources: (focusedResource.sources ?? []).map((s) => ({
-                            label: s.title,
-                            detail: formatSourcePageLabel(s),
-                          })),
-                        });
-                      }}
+                      disabled={Boolean(uploadingLabel)}
+                      onClick={() => setShowNoteDrawer((prev) => !prev)}
                     >
-                      Export PDF
+                      Paste Text Note
                     </button>
-                  )}
+                  </div>
                 </div>
 
-                {focusedResource.tool_kind === "mind_map" && focusedResource.mind_map ? (
-                  <MindMapViewer graph={focusedResource.mind_map} />
-                ) : focusedResource.tool_kind === "flashcards" &&
-                  focusedResource.flashcards ? (
-                  <FlashcardDeckViewer
-                    deck={focusedResource.flashcards}
-                    busy={busy || Boolean(generatingTool)}
-                    onUpdateStatuses={(statuses) =>
-                      handleUpdateFlashcards(focusedResource.resource_id, statuses)
-                    }
-                  />
-                ) : focusedResource.tool_kind === "practice_quiz" &&
-                  focusedResource.practice_quiz ? (
-                  <PracticeQuizViewer
-                    quiz={focusedResource.practice_quiz}
-                    busy={busy || Boolean(generatingTool)}
-                    onSubmitAnswers={(answers) =>
-                      handleSubmitQuiz(focusedResource.resource_id, answers)
-                    }
-                  />
-                ) : focusedResource.tool_kind === "practice_exam" &&
-                  focusedResource.practice_exam ? (
-                  <PracticeExamViewer
-                    exam={focusedResource.practice_exam}
-                    busy={busy || Boolean(generatingTool)}
-                    onStartExam={() => handleStartExam(focusedResource.resource_id)}
-                    onSaveProgress={(attemptId, answers, markedForReview) =>
-                      handleSaveExamProgress(
-                        focusedResource.resource_id,
-                        attemptId,
-                        answers,
-                        markedForReview,
-                      )
-                    }
-                    onSubmitExam={(attemptId, answers, autoSubmitted) =>
-                      handleSubmitExam(
-                        focusedResource.resource_id,
-                        attemptId,
-                        answers,
-                        autoSubmitted,
-                      )
-                    }
-                  />
-                ) : (
-                  <RichAcademicContent content={focusedResource.content} />
-                )}
-
-                {focusedResource.sources && focusedResource.sources.length > 0 && (
-                  <div className="viora-sources-box">
-                    <span style={{ fontSize: "0.75rem", fontWeight: 600, color: "#64748b" }}>
-                      Preserved Material References
-                    </span>
-                    <div className="viora-sources-list">
-                      {focusedResource.sources.map((src, idx) => (
-                        <span
-                          key={`${src.attachment_id}-${src.page_start}-${idx}`}
-                          className="viora-source-pill"
-                          title={src.excerpt}
+                {library.length > 0 && (
+                  <div className="viora-library-toolbar">
+                    <div className="viora-search-box">
+                      <SearchIcon />
+                      <input
+                        type="search"
+                        aria-label="Search library materials"
+                        className="viora-search-input"
+                        placeholder="Search materials by title..."
+                        value={libraryQuery}
+                        onChange={(e) => setLibraryQuery(e.target.value)}
+                      />
+                    </div>
+                    <div className="viora-filter-pills" role="group" aria-label="Filter library materials">
+                      {(
+                        [
+                          { id: "all", label: `All (${library.length})` },
+                          { id: "pdf", label: "PDFs" },
+                          { id: "image", label: "Images" },
+                          { id: "text", label: "Notes" },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          className={`viora-filter-pill ${libraryFilter === opt.id ? "is-active" : ""}`}
+                          onClick={() => setLibraryFilter(opt.id)}
                         >
-                          {src.title} · {formatSourcePageLabel(src)}
-                        </span>
+                          {opt.label}
+                        </button>
                       ))}
                     </div>
                   </div>
                 )}
+
+                {uploadingLabel && (
+                  <p className="viora-field-hint" role="status">
+                    {uploadingLabel}
+                  </p>
+                )}
+                {renderNoteDrawer()}
+
+                {library.length === 0 ? (
+                  <div className="viora-state-panel">
+                    <h3 className="viora-state-title">Your library is empty</h3>
+                    <p className="viora-state-desc">
+                      Upload lecture notes, PDFs, or textbook images to study and generate flashcards, notes, and quizzes.
+                    </p>
+                    <button
+                      type="button"
+                      className="viora-btn viora-btn-sm viora-btn-primary"
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      Upload your first material
+                    </button>
+                  </div>
+                ) : filteredLibrary.length === 0 ? (
+                  <div className="viora-state-panel">
+                    <h3 className="viora-state-title">No matching materials</h3>
+                    <p className="viora-state-desc">
+                      Try clearing your search or switching the material type filter.
+                    </p>
+                    <button
+                      type="button"
+                      className="viora-btn viora-btn-sm"
+                      onClick={() => {
+                        setLibraryQuery("");
+                        setLibraryFilter("all");
+                      }}
+                    >
+                      Reset filters
+                    </button>
+                  </div>
+                ) : (
+                  <div className="viora-library-grid">
+                    {filteredLibrary.map((item) => (
+                      <div key={item.attachment_id} className="viora-library-card">
+                        <div className="viora-library-card-main">
+                          <div className="viora-library-card-icon" aria-hidden="true">
+                            {item.kind === "pdf" ? (
+                              <BookOpenIcon />
+                            ) : item.kind === "image" ? (
+                              <LayersIcon />
+                            ) : (
+                              <FileTextIcon />
+                            )}
+                          </div>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div className="viora-library-card-title">{item.title}</div>
+                            <div className="viora-row" style={{ gap: "0.4rem", marginTop: "0.3rem", flexWrap: "wrap" }}>
+                              <StatusBadge tone="neutral">{attachmentKindLabel(item)}</StatusBadge>
+                              <StatusBadge tone={attachmentTone(item.status)}>
+                                {attachmentStatusLabel(item.status)}
+                              </StatusBadge>
+                              <span className="viora-field-hint">
+                                {item.page_count} page{item.page_count === 1 ? "" : "s"} ·{" "}
+                                {formatShortDate(item.created_at)}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                        <div className="viora-row" style={{ gap: "0.4rem" }}>
+                          <button
+                            type="button"
+                            className="viora-btn viora-btn-sm viora-btn-primary"
+                            disabled={item.status === "unreadable"}
+                            onClick={() => handleUseLibraryItem(item)}
+                          >
+                            Use in Session
+                          </button>
+                          <button
+                            type="button"
+                            className="viora-icon-btn"
+                            aria-label={`Delete ${item.title}`}
+                            title="Delete material"
+                            onClick={() => void handleDeleteLibraryItem(item.attachment_id)}
+                          >
+                            <TrashIcon width={14} height={14} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
-          </div>
-        ) : isHomepage ? (
+          );
+        })() : focusedResource ? (() => {
+          const isFlashcards = focusedResource.tool_kind === "flashcards" && Boolean(focusedResource.flashcards);
+          const isNotesArtifact =
+            focusedResource.tool_kind === "study_notes" ||
+            focusedResource.tool_kind === "academic_insights";
+          const noteHeadings = isNotesArtifact ? extractNoteHeadings(focusedResource.content) : [];
+          const groupedResSources = groupUniqueSources(focusedResource.sources);
+
+          return (
+            /* VIEW 2: Focused Resource / Flashcard Focus Mode */
+            <div className={`viora-resource-scroll${isFlashcards ? " is-focus-mode" : ""}`}>
+              <div className={`viora-resource-container${isFlashcards ? " is-flashcards" : ""}`}>
+                <div className="viora-resource-topbar">
+                  <div className="viora-row" style={{ gap: "0.65rem", minWidth: 0 }}>
+                    <button
+                      type="button"
+                      className="viora-btn viora-btn-sm"
+                      onClick={() => setFocusedResourceId(null)}
+                    >
+                      ‹ Back to learning session
+                    </button>
+                    {isFlashcards && (
+                      <span className="viora-fc-deck-meta" title={focusedResource.title}>
+                        <strong className="viora-fc-deck-title">{focusedResource.title}</strong>
+                        <span className="viora-field-hint">
+                          · {formatResourceScope(focusedResource.source_scope)}
+                        </span>
+                      </span>
+                    )}
+                  </div>
+
+                  {!isActiveTimedExam && (
+                    isFlashcards ? (
+                      <div style={{ position: "relative" }}>
+                        <button
+                          type="button"
+                          className="viora-icon-btn"
+                          aria-label="Flashcard deck options"
+                          aria-expanded={resourceMenuOpen}
+                          onClick={() => setResourceMenuOpen((prev) => !prev)}
+                        >
+                          <DotsHorizontalIcon />
+                        </button>
+                        {resourceMenuOpen && (
+                          <div className="viora-dropdown-menu" role="menu">
+                            <button
+                              type="button"
+                              className="viora-account-menu-item"
+                              disabled={busy || Boolean(generatingTool)}
+                              onClick={() => {
+                                setResourceMenuOpen(false);
+                                void handleCopyResource(focusedResource);
+                              }}
+                            >
+                              {copiedResourceId === focusedResource.resource_id
+                                ? "Copied"
+                                : "Copy deck"}
+                            </button>
+                            <button
+                              type="button"
+                              className="viora-account-menu-item"
+                              disabled={busy || Boolean(generatingTool)}
+                              onClick={() => {
+                                setResourceMenuOpen(false);
+                                void handleGenerateResource(focusedResource.tool_kind, {
+                                  replaceResourceId: focusedResource.resource_id,
+                                  overrideTopic: focusedResource.focus_topic,
+                                });
+                              }}
+                            >
+                              Regenerate deck
+                            </button>
+                            <button
+                              type="button"
+                              className="viora-account-menu-item is-danger"
+                              disabled={busy || Boolean(generatingTool)}
+                              onClick={() => {
+                                setResourceMenuOpen(false);
+                                void handleDeleteResource(focusedResource.resource_id);
+                              }}
+                            >
+                              Delete deck
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="viora-row" style={{ gap: "0.4rem" }}>
+                        <button
+                          type="button"
+                          className="viora-btn viora-btn-sm"
+                          disabled={busy || Boolean(generatingTool)}
+                          onClick={() => void handleCopyResource(focusedResource)}
+                        >
+                          {copiedResourceId === focusedResource.resource_id
+                            ? "Copied"
+                            : "Copy"}
+                        </button>
+                        <button
+                          type="button"
+                          className="viora-btn viora-btn-sm"
+                          disabled={busy || Boolean(generatingTool)}
+                          onClick={() =>
+                            void handleGenerateResource(focusedResource.tool_kind, {
+                              replaceResourceId: focusedResource.resource_id,
+                              overrideTopic: focusedResource.focus_topic,
+                            })
+                          }
+                        >
+                          Regenerate
+                        </button>
+                        <button
+                          type="button"
+                          className="viora-btn viora-btn-sm"
+                          disabled={busy || Boolean(generatingTool)}
+                          onClick={() => void handleDeleteResource(focusedResource.resource_id)}
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    )
+                  )}
+                </div>
+
+                {isFlashcards && focusedResource.flashcards ? (
+                  <FlashcardDeckViewer
+                    resourceId={focusedResource.resource_id}
+                    deck={focusedResource.flashcards}
+                    sources={focusedResource.sources}
+                    busy={busy || Boolean(generatingTool)}
+                    onUpdateStatuses={(statuses) =>
+                      handleUpdateFlashcards(focusedResource.resource_id, statuses)
+                    }
+                    onBackToSession={() => setFocusedResourceId(null)}
+                    onOpenLibrary={() => {
+                      setFocusedResourceId(null);
+                      setActiveSection("library");
+                    }}
+                  />
+                ) : (
+                  <div className={`viora-resource-card${isNotesArtifact ? " is-notes-doc" : ""}`}>
+                    <div className="viora-resource-head">
+                      <div>
+                        <h2 className="viora-resource-title">{focusedResource.title}</h2>
+                        <div className="viora-row" style={{ marginTop: "0.35rem", flexWrap: "wrap" }}>
+                          <StatusBadge tone="brand">
+                            {resourceKindLabel(focusedResource.tool_kind)}
+                          </StatusBadge>
+                          <StatusBadge tone="neutral">
+                            {formatResourceScope(focusedResource.source_scope)}
+                          </StatusBadge>
+                          {focusedResource.truncated && (
+                            <StatusBadge tone="warning">
+                              Incomplete Output (Length Limit)
+                            </StatusBadge>
+                          )}
+                        </div>
+                      </div>
+                      {isNotesArtifact && (
+                        <button
+                          type="button"
+                          className="viora-btn viora-btn-sm"
+                          onClick={() => {
+                            exportAcademicPdf({
+                              title: focusedResource.title,
+                              subtitle: resourceKindLabel(focusedResource.tool_kind),
+                              metadata: [
+                                { label: "Scope", value: formatResourceScope(focusedResource.source_scope) },
+                                { label: "Created", value: new Date(focusedResource.created_at).toLocaleString() },
+                              ],
+                              bodyHtml: renderMarkdownMathToHtml(focusedResource.content),
+                              sources: (focusedResource.sources ?? []).map((s) => ({
+                                label: s.title,
+                                detail: formatSourcePageLabel(s),
+                              })),
+                            });
+                          }}
+                        >
+                          Export PDF
+                        </button>
+                      )}
+                    </div>
+
+                    {isNotesArtifact && noteHeadings.length >= 3 && (
+                      <div className="viora-notes-toc" aria-label="Note sections">
+                        <span className="viora-notes-toc-label">Sections</span>
+                        <div className="viora-notes-toc-pills">
+                          {noteHeadings.slice(0, 8).map((h) => (
+                            <span key={h.id} className="viora-notes-toc-pill">
+                              {h.text}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {focusedResource.tool_kind === "mind_map" && focusedResource.mind_map ? (
+                      <MindMapViewer graph={focusedResource.mind_map} />
+                    ) : focusedResource.tool_kind === "practice_quiz" &&
+                      focusedResource.practice_quiz ? (
+                      <PracticeQuizViewer
+                        quiz={focusedResource.practice_quiz}
+                        busy={busy || Boolean(generatingTool)}
+                        onSubmitAnswers={(answers) =>
+                          handleSubmitQuiz(focusedResource.resource_id, answers)
+                        }
+                      />
+                    ) : focusedResource.tool_kind === "practice_exam" &&
+                      focusedResource.practice_exam ? (
+                      <PracticeExamViewer
+                        exam={focusedResource.practice_exam}
+                        busy={busy || Boolean(generatingTool)}
+                        onStartExam={() => handleStartExam(focusedResource.resource_id)}
+                        onSaveProgress={(attemptId, answers, markedForReview) =>
+                          handleSaveExamProgress(
+                            focusedResource.resource_id,
+                            attemptId,
+                            answers,
+                            markedForReview,
+                          )
+                        }
+                        onSubmitExam={(attemptId, answers, autoSubmitted) =>
+                          handleSubmitExam(
+                            focusedResource.resource_id,
+                            attemptId,
+                            answers,
+                            autoSubmitted,
+                          )
+                        }
+                      />
+                    ) : (
+                      <div className={isNotesArtifact ? "viora-notes-reading" : undefined}>
+                        <RichAcademicContent content={focusedResource.content} />
+                      </div>
+                    )}
+
+                    {groupedResSources.length > 0 && (
+                      <div className="viora-sources-box">
+                        <span className="viora-sources-label">
+                          Referenced Study Materials
+                        </span>
+                        <div className="viora-sources-list">
+                          {groupedResSources.map((src) => (
+                            <span
+                              key={src.key}
+                              className="viora-source-pill"
+                              title={src.excerpts[0] ?? `${src.title} (${src.pageLabel})`}
+                            >
+                              <BookOpenIcon width={12} height={12} />
+                              <span>
+                                {src.title} · {src.pageLabel}
+                              </span>
+                              {src.occurrenceCount > 1 && (
+                                <span className="viora-source-count">×{src.occurrenceCount}</span>
+                              )}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })() : isHomepage ? (
           /* VIEW 3A: Fresh Login / Empty Welcoming Learning Homepage */
           <div className="viora-home-scroll">
             <div className="viora-home-container">
-              <div style={{ textAlign: "center" }}>
-                <div
-                  style={{
-                    width: 40,
-                    height: 40,
-                    borderRadius: 12,
-                    background: "#eef2ff",
-                    color: "#2e42a3",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    fontWeight: 800,
-                    fontSize: "1.1rem",
-                    marginBottom: "0.75rem",
-                  }}
-                >
+              <div className="viora-home-hero">
+                <div className="viora-home-mark" aria-hidden="true">
                   V
                 </div>
-                <h1 className="viora-home-title">What will you learn today?</h1>
+                {effectiveUser?.display_name && (
+                  <p className="viora-home-greeting">
+                    Welcome back, {effectiveUser.display_name.trim().split(/\s+/)[0]}
+                  </p>
+                )}
+                <h1 className="viora-home-title">What are we learning today?</h1>
                 <p className="viora-home-subtitle">
-                  Explore a topic, clarify a doubt or learn from your materials.
+                  Understand concepts, explore your materials and build your knowledge.
                 </p>
               </div>
 
@@ -1772,7 +1925,7 @@ export function StudentLearningPage({
                   ref={composerRef}
                   className="viora-composer-textarea"
                   aria-label="Ask anything you want to learn"
-                  placeholder="Ask anything you want to learn..."
+                  placeholder="Ask a question, paste a problem, or attach lecture notes..."
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
                   onKeyDown={handleComposerKeyDown}
@@ -1826,25 +1979,21 @@ export function StudentLearningPage({
                 </div>
               </form>
 
-              <div className="viora-starter-grid">
+              <div className="viora-starter-grid is-five">
                 <button
                   type="button"
                   className="viora-starter-card"
                   onClick={() => {
                     setMode("explain");
-                    setPrompt("Explain ");
+                    setPrompt("Explain the intuition and key steps of ");
                     composerRef.current?.focus();
                   }}
                 >
-                  <div className="viora-row" style={{ gap: "0.4rem" }}>
-                    <span style={{ width: 8, height: 8, borderRadius: 99, background: "#4f46e5" }} />
-                    <strong style={{ fontSize: "0.86rem", color: "#0f172a" }}>
-                      Explain a topic
-                    </strong>
+                  <div className="viora-starter-card-head">
+                    <span className="viora-starter-dot is-indigo" />
+                    <strong className="viora-starter-title">Explain a concept</strong>
                   </div>
-                  <span style={{ fontSize: "0.78rem", color: "#64748b" }}>
-                    Understand a concept
-                  </span>
+                  <span className="viora-starter-desc">Step-by-step clarity</span>
                 </button>
 
                 <button
@@ -1852,15 +2001,43 @@ export function StudentLearningPage({
                   className="viora-starter-card"
                   onClick={() => fileInputRef.current?.click()}
                 >
-                  <div className="viora-row" style={{ gap: "0.4rem" }}>
-                    <span style={{ width: 8, height: 8, borderRadius: 99, background: "#0d9488" }} />
-                    <strong style={{ fontSize: "0.86rem", color: "#0f172a" }}>
-                      Learn from notes
-                    </strong>
+                  <div className="viora-starter-card-head">
+                    <span className="viora-starter-dot is-teal" />
+                    <strong className="viora-starter-title">Explore materials</strong>
                   </div>
-                  <span style={{ fontSize: "0.78rem", color: "#64748b" }}>
-                    Upload PDF or images
-                  </span>
+                  <span className="viora-starter-desc">Upload PDF or images</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="viora-starter-card"
+                  onClick={() => {
+                    setMode("explain");
+                    setPrompt("Create structured study notes covering ");
+                    composerRef.current?.focus();
+                  }}
+                >
+                  <div className="viora-starter-card-head">
+                    <span className="viora-starter-dot is-blue" />
+                    <strong className="viora-starter-title">Study notes</strong>
+                  </div>
+                  <span className="viora-starter-desc">Summarize key ideas</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="viora-starter-card"
+                  onClick={() => {
+                    setMode("explain");
+                    setPrompt("Help me build active-recall flashcards on ");
+                    composerRef.current?.focus();
+                  }}
+                >
+                  <div className="viora-starter-card-head">
+                    <span className="viora-starter-dot is-amber" />
+                    <strong className="viora-starter-title">Create flashcards</strong>
+                  </div>
+                  <span className="viora-starter-desc">Active recall deck</span>
                 </button>
 
                 <button
@@ -1868,29 +2045,23 @@ export function StudentLearningPage({
                   className="viora-starter-card"
                   onClick={() => {
                     setMode("question");
-                    setPrompt("Quiz me on ");
+                    setPrompt("Quiz me with practice questions on ");
                     composerRef.current?.focus();
                   }}
                 >
-                  <div className="viora-row" style={{ gap: "0.4rem" }}>
-                    <span style={{ width: 8, height: 8, borderRadius: 99, background: "#d97706" }} />
-                    <strong style={{ fontSize: "0.86rem", color: "#0f172a" }}>
-                      Practice a subject
-                    </strong>
+                  <div className="viora-starter-card-head">
+                    <span className="viora-starter-dot is-rose" />
+                    <strong className="viora-starter-title">Practice quiz</strong>
                   </div>
-                  <span style={{ fontSize: "0.78rem", color: "#64748b" }}>
-                    Revise and test yourself
-                  </span>
+                  <span className="viora-starter-desc">Test understanding</span>
                 </button>
               </div>
 
               {sessions.length > 0 && (
-                <div style={{ width: "100%", display: "grid", gap: "0.55rem", marginTop: "0.25rem" }}>
-                  <span style={{ fontSize: "0.8rem", fontWeight: 600, color: "#475569" }}>
-                    Continue learning
-                  </span>
+                <div className="viora-continue-section">
+                  <span className="viora-continue-heading">Continue learning</span>
                   <div className="viora-continue-grid">
-                    {sessions.slice(0, 2).map((s) => (
+                    {sessions.slice(0, 4).map((s) => (
                       <button
                         key={s.session_id}
                         type="button"
@@ -1898,23 +2069,12 @@ export function StudentLearningPage({
                         onClick={() => void openSession(s.session_id)}
                       >
                         <div style={{ minWidth: 0 }}>
-                          <div
-                            style={{
-                              fontSize: "0.86rem",
-                              fontWeight: 600,
-                              color: "#0f172a",
-                              overflow: "hidden",
-                              textOverflow: "ellipsis",
-                              whiteSpace: "nowrap",
-                            }}
-                          >
-                            {s.title}
-                          </div>
-                          <div style={{ fontSize: "0.74rem", color: "#64748b" }}>
-                            Resume saved session
+                          <div className="viora-continue-title">{s.title}</div>
+                          <div className="viora-continue-sub">
+                            {formatShortDate(s.updated_at ?? s.created_at)}
                           </div>
                         </div>
-                        <span style={{ color: "#64748b", fontSize: "0.95rem" }}>›</span>
+                        <span className="viora-continue-arrow" aria-hidden="true">›</span>
                       </button>
                     ))}
                   </div>
@@ -1962,15 +2122,7 @@ export function StudentLearningPage({
               </div>
 
               {materialsTrayOpen && (
-                <div
-                  style={{
-                    padding: "0.65rem 1.25rem",
-                    borderBottom: "1px solid #e2e8f0",
-                    background: "#f8fafc",
-                    display: "grid",
-                    gap: "0.5rem",
-                  }}
-                >
+                <div className="viora-materials-tray">
                   {renderAttachmentChips()}
                   <div className="viora-row" style={{ gap: "0.45rem" }}>
                     <button
@@ -1992,139 +2144,129 @@ export function StudentLearningPage({
                 </div>
               )}
 
-              <div className="viora-chat-scroll">
+              <div
+                ref={chatScrollRef}
+                className="viora-chat-scroll"
+                onScroll={(e) => {
+                  const el = e.currentTarget;
+                  const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+                  setIsNearBottom(distanceFromBottom < 80);
+                }}
+              >
                 <div className="viora-chat-thread-inner">
                   {messages.map((msg) =>
                     msg.role === "user" ? (
                       <div key={msg.id} className="viora-user-bubble">
                         <div>{msg.content}</div>
                         {msg.attachedTitles && msg.attachedTitles.length > 0 && (
-                          <div
-                            style={{
-                              marginTop: "0.3rem",
-                              fontSize: "0.75rem",
-                              color: "#475569",
-                            }}
-                          >
+                          <div className="viora-user-bubble-meta">
                             {msg.attachedTitles.join(" · ")}
                           </div>
                         )}
                       </div>
-                    ) : (
-                      <div key={msg.id} className="viora-assistant-turn">
-                        <div className="viora-row" style={{ gap: "0.45rem" }}>
-                          <span
-                            className="viora-nav-brand-badge"
-                            style={{ width: 22, height: 22, fontSize: "0.72rem", borderRadius: 99 }}
-                            aria-hidden="true"
-                          >
-                            V
-                          </span>
-                          <strong style={{ fontSize: "0.8rem", color: "#334155" }}>
-                            VIORA
-                          </strong>
-                          {msg.truncated && (
-                            <StatusBadge tone="warning">Truncated</StatusBadge>
+                    ) : (() => {
+                      const groupedMsgSources = groupUniqueSources(msg.sources);
+                      return (
+                        <div key={msg.id} className="viora-assistant-turn">
+                          <div className="viora-row" style={{ gap: "0.45rem" }}>
+                            <span
+                              className="viora-nav-brand-badge"
+                              style={{ width: 22, height: 22, fontSize: "0.72rem", borderRadius: 99 }}
+                              aria-hidden="true"
+                            >
+                              V
+                            </span>
+                            <strong className="viora-assistant-label">VIORA</strong>
+                            {msg.truncated && (
+                              <StatusBadge tone="warning">Truncated</StatusBadge>
+                            )}
+                          </div>
+
+                          <RichAcademicContent content={msg.content} />
+
+                          {groupedMsgSources.length > 0 && (
+                            <div className="viora-sources-list" style={{ marginTop: "0.2rem" }}>
+                              {groupedMsgSources.map((s) => (
+                                <span
+                                  key={s.key}
+                                  className="viora-source-pill"
+                                  title={s.excerpts[0] ?? `${s.title} (${s.pageLabel})`}
+                                >
+                                  <BookOpenIcon width={12} height={12} />
+                                  <span>
+                                    {s.title} · {s.pageLabel}
+                                  </span>
+                                  {s.occurrenceCount > 1 && (
+                                    <span className="viora-source-count">×{s.occurrenceCount}</span>
+                                  )}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+
+                          <div className="viora-msg-actions">
+                            <button
+                              type="button"
+                              className="viora-text-action"
+                              onClick={() => void handleCopyMessage(msg)}
+                            >
+                              {copiedMsgId === msg.id ? "Copied" : "Copy"}
+                            </button>
+                            <span aria-hidden="true">·</span>
+                            <button
+                              type="button"
+                              className="viora-text-action"
+                              onClick={() => {
+                                exportAcademicPdf({
+                                  title: "VIORA Academic Insight",
+                                  subtitle: "Personal Learning Insight",
+                                  metadata: [
+                                    { label: "Exported", value: new Date().toLocaleString() },
+                                  ],
+                                  bodyHtml: renderMarkdownMathToHtml(msg.content),
+                                  sources: (msg.sources ?? []).map((s) => ({
+                                    label: s.title,
+                                    detail: formatSourcePageLabel(s),
+                                  })),
+                                });
+                              }}
+                            >
+                              Export PDF
+                            </button>
+                            <span aria-hidden="true">·</span>
+                            <button
+                              type="button"
+                              className="viora-text-action"
+                              disabled={busy}
+                              onClick={() =>
+                                void submitPrompt(
+                                  "Explain the previous answer further with a concrete example.",
+                                  "explain",
+                                )
+                              }
+                            >
+                              Explain further
+                            </button>
+                          </div>
+
+                          {msg.followUps && msg.followUps.length > 0 && (
+                            <div className="viora-row" style={{ gap: "0.4rem", flexWrap: "wrap" }}>
+                              {msg.followUps.map((q) => (
+                                <button
+                                  key={q}
+                                  type="button"
+                                  className="viora-attach-pill"
+                                  disabled={busy}
+                                  onClick={() => void submitPrompt(q, "question")}
+                                >
+                                  {q}
+                                </button>
+                              ))}
+                            </div>
                           )}
                         </div>
-
-                        <RichAcademicContent content={msg.content} />
-
-                        {msg.sources && msg.sources.length > 0 && (
-                          <div style={{ fontSize: "0.76rem", color: "#64748b" }}>
-                            Source:{" "}
-                            {msg.sources
-                              .map((s) => `${s.title}, ${formatSourcePageLabel(s)}`)
-                              .join(" · ")}
-                          </div>
-                        )}
-
-                        <div
-                          className="viora-row"
-                          style={{ gap: "0.65rem", fontSize: "0.78rem", color: "#64748b", flexWrap: "wrap" }}
-                        >
-                          <button
-                            type="button"
-                            style={{
-                              background: "none",
-                              border: "none",
-                              padding: 0,
-                              color: "inherit",
-                              cursor: "pointer",
-                              fontWeight: 500,
-                            }}
-                            onClick={() => void handleCopyMessage(msg)}
-                          >
-                            {copiedMsgId === msg.id ? "Copied" : "Copy"}
-                          </button>
-                          <span>·</span>
-                          <button
-                            type="button"
-                            style={{
-                              background: "none",
-                              border: "none",
-                              padding: 0,
-                              color: "inherit",
-                              cursor: "pointer",
-                              fontWeight: 500,
-                            }}
-                            onClick={() => {
-                              exportAcademicPdf({
-                                title: "VIORA Academic Insight",
-                                subtitle: "Personal Learning Insight",
-                                metadata: [
-                                  { label: "Exported", value: new Date().toLocaleString() },
-                                ],
-                                bodyHtml: renderMarkdownMathToHtml(msg.content),
-                                sources: (msg.sources ?? []).map((s) => ({
-                                  label: s.title,
-                                  detail: formatSourcePageLabel(s),
-                                })),
-                              });
-                            }}
-                          >
-                            Export PDF
-                          </button>
-                          <span>·</span>
-                          <button
-                            type="button"
-                            style={{
-                              background: "none",
-                              border: "none",
-                              padding: 0,
-                              color: "inherit",
-                              cursor: "pointer",
-                              fontWeight: 500,
-                            }}
-                            disabled={busy}
-                            onClick={() =>
-                              void submitPrompt(
-                                "Explain the previous answer further with a concrete example.",
-                                "explain",
-                              )
-                            }
-                          >
-                            Explain further
-                          </button>
-                        </div>
-
-                        {msg.followUps && msg.followUps.length > 0 && (
-                          <div className="viora-row" style={{ gap: "0.4rem", flexWrap: "wrap" }}>
-                            {msg.followUps.map((q) => (
-                              <button
-                                key={q}
-                                type="button"
-                                className="viora-attach-pill"
-                                disabled={busy}
-                                onClick={() => void submitPrompt(q, "question")}
-                              >
-                                {q}
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    ),
+                      );
+                    })(),
                   )}
 
                   {busy && (
@@ -2140,6 +2282,19 @@ export function StudentLearningPage({
 
                   <div ref={threadEndRef} />
                 </div>
+
+                {!isNearBottom && messages.length > 0 && (
+                  <button
+                    type="button"
+                    className="viora-jump-latest"
+                    onClick={() => {
+                      setIsNearBottom(true);
+                      threadEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+                    }}
+                  >
+                    Jump to latest ↓
+                  </button>
+                )}
               </div>
 
               <div className="viora-chat-composer-dock">
@@ -2205,12 +2360,8 @@ export function StudentLearningPage({
               <aside className="viora-studio-panel" aria-label="Study Studio">
                 <div className="viora-studio-header">
                   <div>
-                    <h2 style={{ margin: 0, fontSize: "1rem", fontWeight: 700, color: "#0f172a" }}>
-                      Study Studio
-                    </h2>
-                    <p style={{ margin: "0.15rem 0 0", fontSize: "0.76rem", color: "#64748b" }}>
-                      Create from this learning session
-                    </p>
+                    <h2 className="viora-studio-title">Study Studio</h2>
+                    <p className="viora-studio-subtitle">Create from this learning session</p>
                   </div>
                   <button
                     type="button"
@@ -2223,63 +2374,24 @@ export function StudentLearningPage({
                 </div>
 
                 <div className="viora-studio-scroll">
-                  <div style={{ display: "grid", gap: "0.45rem" }}>
+                  <div className="viora-studio-topic-box">
+                    <label htmlFor="studio-focus-topic" className="viora-studio-field-label">
+                      Focus topic <span className="viora-field-hint">(optional)</span>
+                    </label>
                     <input
+                      id="studio-focus-topic"
                       className="viora-input"
                       aria-label="Study studio focus topic"
                       type="text"
-                      style={{ fontSize: "0.8rem", padding: "0.4rem 0.6rem" }}
-                      placeholder="Optional focus topic..."
+                      style={{ fontSize: "0.82rem", padding: "0.42rem 0.65rem" }}
+                      placeholder="e.g. Backpropagation, Dijkstra, Normalization..."
                       value={toolTopic}
                       onChange={(e) => setToolTopic(e.target.value)}
                     />
-                    <div className="viora-row" style={{ gap: "0.35rem", flexWrap: "wrap" }}>
-                      <select
-                        aria-label="Quiz or exam difficulty"
-                        className="viora-select"
-                        style={{ width: "auto", padding: "0.22rem 0.45rem", fontSize: "0.75rem" }}
-                        value={quizDifficulty}
-                        onChange={(e) => setQuizDifficulty(e.target.value as QuizDifficulty)}
-                      >
-                        <option value="easy">Easy</option>
-                        <option value="medium">Medium</option>
-                        <option value="hard">Hard</option>
-                      </select>
-                      <select
-                        aria-label="Practice exam question count"
-                        className="viora-select"
-                        style={{ width: "auto", padding: "0.22rem 0.45rem", fontSize: "0.75rem" }}
-                        value={examQuestionCount}
-                        onChange={(e) => setExamQuestionCount(Number(e.target.value))}
-                      >
-                        <option value={5}>5 Qs</option>
-                        <option value={6}>6 Qs</option>
-                        <option value={8}>8 Qs</option>
-                        <option value={10}>10 Qs</option>
-                        <option value={12}>12 Qs</option>
-                        <option value={15}>15 Qs</option>
-                        <option value={20}>20 Qs</option>
-                      </select>
-                      <select
-                        aria-label="Practice exam duration"
-                        className="viora-select"
-                        style={{ width: "auto", padding: "0.22rem 0.45rem", fontSize: "0.75rem" }}
-                        value={examDurationMinutes}
-                        onChange={(e) => setExamDurationMinutes(Number(e.target.value))}
-                      >
-                        <option value={5}>5 min</option>
-                        <option value={10}>10 min</option>
-                        <option value={15}>15 min</option>
-                        <option value={20}>20 min</option>
-                        <option value={30}>30 min</option>
-                        <option value={45}>45 min</option>
-                        <option value={60}>60 min</option>
-                      </select>
-                    </div>
                   </div>
 
                   {generatingTool && (
-                    <div className="viora-msg-assistant" role="status" style={{ padding: "0.55rem 0.7rem" }}>
+                    <div className="viora-studio-generating" role="status">
                       <div className="viora-typing-dots">
                         <span className="viora-typing-dot" aria-hidden="true" />
                         <span className="viora-typing-dot" aria-hidden="true" />
@@ -2294,82 +2406,177 @@ export function StudentLearningPage({
                   <div className="viora-studio-tool-grid">
                     <button
                       type="button"
-                      className="viora-studio-tool-card viora-tool-notes"
+                      className="viora-studio-tool-card"
                       disabled={!canGenerateResource || busy || Boolean(generatingTool)}
                       onClick={() => void handleGenerateResource("study_notes")}
                     >
-                      <strong style={{ fontSize: "0.83rem", color: "#0f172a" }}>Study Notes</strong>
-                      <span style={{ fontSize: "0.72rem", color: "#64748b" }}>Organize knowledge</span>
+                      <span className="viora-studio-icon-badge is-indigo" aria-hidden="true">
+                        <FileTextIcon width={15} height={15} />
+                      </span>
+                      <strong className="viora-studio-card-title">Study Notes</strong>
+                      <span className="viora-studio-card-sub">Structured summary</span>
                     </button>
 
                     <button
                       type="button"
-                      className="viora-studio-tool-card viora-tool-insights"
+                      className="viora-studio-tool-card"
                       disabled={!canGenerateResource || busy || Boolean(generatingTool)}
                       onClick={() => void handleGenerateResource("academic_insights")}
                     >
-                      <strong style={{ fontSize: "0.83rem", color: "#0f172a" }}>Insights</strong>
-                      <span style={{ fontSize: "0.72rem", color: "#64748b" }}>Key takeaways</span>
+                      <span className="viora-studio-icon-badge is-teal" aria-hidden="true">
+                        <BookOpenIcon width={15} height={15} />
+                      </span>
+                      <strong className="viora-studio-card-title">Insights</strong>
+                      <span className="viora-studio-card-sub">Key takeaways</span>
                     </button>
 
                     <button
                       type="button"
-                      className="viora-studio-tool-card viora-tool-mindmap"
+                      className="viora-studio-tool-card"
                       disabled={!canGenerateResource || busy || Boolean(generatingTool)}
                       onClick={() => void handleGenerateResource("mind_map")}
                     >
-                      <strong style={{ fontSize: "0.83rem", color: "#0f172a" }}>Mind Map</strong>
-                      <span style={{ fontSize: "0.72rem", color: "#64748b" }}>Connect concepts</span>
+                      <span className="viora-studio-icon-badge is-violet" aria-hidden="true">
+                        <LayersIcon width={15} height={15} />
+                      </span>
+                      <strong className="viora-studio-card-title">Mind Map</strong>
+                      <span className="viora-studio-card-sub">Concept hierarchy</span>
                     </button>
 
                     <button
                       type="button"
-                      className="viora-studio-tool-card viora-tool-flashcards"
+                      className="viora-studio-tool-card"
                       disabled={!canGenerateResource || busy || Boolean(generatingTool)}
                       onClick={() => void handleGenerateResource("flashcards")}
                     >
-                      <strong style={{ fontSize: "0.83rem", color: "#0f172a" }}>Flashcards</strong>
-                      <span style={{ fontSize: "0.72rem", color: "#64748b" }}>Active recall</span>
+                      <span className="viora-studio-icon-badge is-amber" aria-hidden="true">
+                        <FlipIcon width={15} height={15} />
+                      </span>
+                      <strong className="viora-studio-card-title">Flashcards</strong>
+                      <span className="viora-studio-card-sub">Active recall deck</span>
                     </button>
 
                     <button
                       type="button"
-                      className="viora-studio-tool-card viora-tool-quiz"
+                      className="viora-studio-tool-card"
                       disabled={!canGenerateResource || busy || Boolean(generatingTool)}
                       onClick={() => void handleGenerateResource("practice_quiz")}
                     >
-                      <strong style={{ fontSize: "0.83rem", color: "#0f172a" }}>Practice Quiz</strong>
-                      <span style={{ fontSize: "0.72rem", color: "#64748b" }}>Check knowledge</span>
+                      <span className="viora-studio-icon-badge is-sky" aria-hidden="true">
+                        <HelpCircleIcon width={15} height={15} />
+                      </span>
+                      <strong className="viora-studio-card-title">Practice Quiz</strong>
+                      <span className="viora-studio-card-sub">
+                        {quizDifficulty.charAt(0).toUpperCase() + quizDifficulty.slice(1)} checks
+                      </span>
                     </button>
 
                     <button
                       type="button"
-                      className="viora-studio-tool-card viora-tool-exam"
+                      className="viora-studio-tool-card"
                       disabled={!canGenerateResource || busy || Boolean(generatingTool)}
                       onClick={() => void handleGenerateResource("practice_exam")}
                     >
-                      <strong style={{ fontSize: "0.83rem", color: "#0f172a" }}>Practice Exam</strong>
-                      <span style={{ fontSize: "0.72rem", color: "#64748b" }}>Timed assessment</span>
+                      <span className="viora-studio-icon-badge is-rose" aria-hidden="true">
+                        <AwardIcon width={15} height={15} />
+                      </span>
+                      <strong className="viora-studio-card-title">Practice Exam</strong>
+                      <span className="viora-studio-card-sub">
+                        {examQuestionCount} Qs · {examDurationMinutes}m
+                      </span>
                     </button>
                   </div>
 
-                  <div style={{ display: "grid", gap: "0.45rem" }}>
-                    <span
-                      style={{
-                        fontSize: "0.69rem",
-                        fontWeight: 700,
-                        letterSpacing: "0.06em",
-                        textTransform: "uppercase",
-                        color: "#64748b",
-                      }}
+                  <div className="viora-studio-settings">
+                    <button
+                      type="button"
+                      className="viora-studio-settings-toggle"
+                      aria-expanded={studioSettingsOpen}
+                      onClick={() => setStudioSettingsOpen((prev) => !prev)}
                     >
-                      Saved Resources
-                    </span>
+                      <span>Quiz &amp; Exam options</span>
+                      <span className="viora-field-hint">
+                        {quizDifficulty} · {examQuestionCount} Qs · {examDurationMinutes}m {studioSettingsOpen ? "▴" : "▾"}
+                      </span>
+                    </button>
+                    {studioSettingsOpen && (
+                      <div className="viora-studio-settings-body">
+                        <div className="viora-studio-setting-field">
+                          <label htmlFor="studio-diff-select" className="viora-field-hint">
+                            Quiz / Exam difficulty
+                          </label>
+                          <select
+                            id="studio-diff-select"
+                            aria-label="Quiz or exam difficulty"
+                            className="viora-select"
+                            style={{ padding: "0.28rem 0.5rem", fontSize: "0.78rem" }}
+                            value={quizDifficulty}
+                            onChange={(e) => setQuizDifficulty(e.target.value as QuizDifficulty)}
+                          >
+                            <option value="easy">Easy</option>
+                            <option value="medium">Medium</option>
+                            <option value="hard">Hard</option>
+                          </select>
+                        </div>
+                        <div className="viora-studio-setting-row">
+                          <div className="viora-studio-setting-field">
+                            <label htmlFor="studio-qs-select" className="viora-field-hint">
+                              Exam questions
+                            </label>
+                            <select
+                              id="studio-qs-select"
+                              aria-label="Practice exam question count"
+                              className="viora-select"
+                              style={{ padding: "0.28rem 0.5rem", fontSize: "0.78rem" }}
+                              value={examQuestionCount}
+                              onChange={(e) => setExamQuestionCount(Number(e.target.value))}
+                            >
+                              <option value={5}>5 Qs</option>
+                              <option value={6}>6 Qs</option>
+                              <option value={8}>8 Qs</option>
+                              <option value={10}>10 Qs</option>
+                              <option value={12}>12 Qs</option>
+                              <option value={15}>15 Qs</option>
+                              <option value={20}>20 Qs</option>
+                            </select>
+                          </div>
+                          <div className="viora-studio-setting-field">
+                            <label htmlFor="studio-dur-select" className="viora-field-hint">
+                              Exam duration
+                            </label>
+                            <select
+                              id="studio-dur-select"
+                              aria-label="Practice exam duration"
+                              className="viora-select"
+                              style={{ padding: "0.28rem 0.5rem", fontSize: "0.78rem" }}
+                              value={examDurationMinutes}
+                              onChange={(e) => setExamDurationMinutes(Number(e.target.value))}
+                            >
+                              <option value={5}>5 min</option>
+                              <option value={10}>10 min</option>
+                              <option value={15}>15 min</option>
+                              <option value={20}>20 min</option>
+                              <option value={30}>30 min</option>
+                              <option value={45}>45 min</option>
+                              <option value={60}>60 min</option>
+                            </select>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div style={{ display: "grid", gap: "0.5rem" }}>
+                    <div className="viora-row" style={{ justifyContent: "space-between" }}>
+                      <span className="viora-studio-section-label">
+                        Saved Resources{resources.length > 0 ? ` (${resources.length})` : ""}
+                      </span>
+                    </div>
 
                     {resources.length === 0 ? (
-                      <p className="viora-field-hint">
-                        Generate notes, mind maps, flashcards, quizzes, or exams from the tools above.
-                      </p>
+                      <div className="viora-studio-empty">
+                        Generate structured notes, flashcards, mind maps, or practice assessments from this session above.
+                      </div>
                     ) : (
                       resources.map((res) => (
                         <button
@@ -2378,24 +2585,43 @@ export function StudentLearningPage({
                           className="viora-saved-res-card"
                           onClick={() => setFocusedResourceId(res.resource_id)}
                         >
-                          <div style={{ minWidth: 0 }}>
-                            <div
-                              style={{
-                                fontSize: "0.83rem",
-                                fontWeight: 600,
-                                color: "#0f172a",
-                                overflow: "hidden",
-                                textOverflow: "ellipsis",
-                                whiteSpace: "nowrap",
-                              }}
+                          <div className="viora-saved-res-left">
+                            <span
+                              className={`viora-studio-icon-badge is-sm ${
+                                res.tool_kind === "flashcards"
+                                  ? "is-amber"
+                                  : res.tool_kind === "mind_map"
+                                    ? "is-violet"
+                                    : res.tool_kind === "practice_quiz"
+                                      ? "is-sky"
+                                      : res.tool_kind === "practice_exam"
+                                        ? "is-rose"
+                                        : res.tool_kind === "academic_insights"
+                                          ? "is-teal"
+                                          : "is-indigo"
+                              }`}
+                              aria-hidden="true"
                             >
-                              {res.title}
-                            </div>
-                            <div style={{ fontSize: "0.73rem", color: "#64748b" }}>
-                              {resourceMetaSubtitle(res)}
+                              {res.tool_kind === "flashcards" ? (
+                                <FlipIcon width={13} height={13} />
+                              ) : res.tool_kind === "mind_map" ? (
+                                <LayersIcon width={13} height={13} />
+                              ) : res.tool_kind === "practice_quiz" ? (
+                                <HelpCircleIcon width={13} height={13} />
+                              ) : res.tool_kind === "practice_exam" ? (
+                                <AwardIcon width={13} height={13} />
+                              ) : res.tool_kind === "academic_insights" ? (
+                                <BookOpenIcon width={13} height={13} />
+                              ) : (
+                                <FileTextIcon width={13} height={13} />
+                              )}
+                            </span>
+                            <div style={{ minWidth: 0 }}>
+                              <div className="viora-saved-res-title">{res.title}</div>
+                              <div className="viora-saved-res-sub">{resourceMetaSubtitle(res)}</div>
                             </div>
                           </div>
-                          <span style={{ color: "#64748b", fontSize: "0.9rem" }}>›</span>
+                          <span className="viora-continue-arrow" aria-hidden="true">›</span>
                         </button>
                       ))
                     )}

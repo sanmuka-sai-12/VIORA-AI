@@ -61,21 +61,42 @@ def build_membership_router(
         body: MemberOnboardCreate,
         bearer: Annotated[HTTPAuthorizationCredentials | None, bearer_dep],
     ) -> MemberOnboardResponse:
-        ref = ResourceRef(
-            tenant_id=tenant_id, kind="institution", resource_id=tenant_id
-        )
+        from ..institution.public import bind_member_department
+
+        if body.department_id is not None:
+            action = "department.member.onboard"
+            ref = ResourceRef(
+                tenant_id=tenant_id, kind="department", resource_id=body.department_id
+            )
+        else:
+            action = "membership.create"
+            ref = ResourceRef(
+                tenant_id=tenant_id, kind="institution", resource_id=tenant_id
+            )
         try:
-            with access.transaction(_token(bearer), "membership.create", ref) as scope:
-                if (
-                    body.role in ADMIN_ROLES
-                    and InstitutionRole.institution_owner.value
-                    not in scope.context.roles
-                ):
+            with access.transaction(_token(bearer), action, ref) as scope:
+                is_owner = (
+                    InstitutionRole.institution_owner.value in scope.context.roles
+                )
+                is_admin = bool(scope.context.roles & {r.value for r in ADMIN_ROLES})
+                if body.role in ADMIN_ROLES and not is_owner:
                     raise AccessError(
                         403,
                         "forbidden",
                         "Only an institution owner can onboard an admin role",
                     )
+                if not is_admin:
+                    allowed_hod_roles = {
+                        InstitutionRole.student,
+                        InstitutionRole.subject_teacher,
+                        InstitutionRole.class_coordinator,
+                    }
+                    if body.role not in allowed_hod_roles:
+                        raise AccessError(
+                            403,
+                            "forbidden",
+                            "Department heads can only onboard students, subject teachers, or class coordinators",
+                        )
                 result = SqlMembershipRepository(scope.session).onboard_member(
                     tenant_id,
                     email=body.email,
@@ -83,6 +104,14 @@ def build_membership_router(
                     role=body.role,
                     initial_password=body.initial_password,
                 )
+                if body.department_id is not None and body.role is not None:
+                    bind_member_department(
+                        scope.session,
+                        tenant_id,
+                        result.member.user_id,
+                        body.role.value,
+                        body.department_id,
+                    )
                 scope.audit.change(
                     scope.context,
                     "membership.onboard",
@@ -206,6 +235,16 @@ def build_membership_router(
         action = "role.admin.grant" if body.role in ADMIN_ROLES else "role.grant"
         ref = ResourceRef(tenant_id=tenant_id, kind="membership", resource_id=user_id)
         with access.transaction(_token(bearer), action, ref) as scope:
+            is_admin = bool(scope.context.roles & {r.value for r in ADMIN_ROLES})
+            if not is_admin and body.role not in {
+                InstitutionRole.subject_teacher,
+                InstitutionRole.class_coordinator,
+            }:
+                raise AccessError(
+                    403,
+                    "forbidden",
+                    "Department heads can only grant subject teacher or class coordinator roles",
+                )
             repository = SqlMembershipRepository(scope.session)
             if not repository.lock_member(tenant_id, user_id):
                 raise AccessError(404, "membership_missing", "Membership unavailable")

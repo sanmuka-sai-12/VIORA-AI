@@ -57,11 +57,15 @@ def build_assessments_router(access: TransactionalAccess) -> APIRouter:
     ) -> OfficialAssessmentListResponse:
         ref = ResourceRef(tenant_id=tenant_id, kind="offering", resource_id=offering_id)
         with access.transaction(_token(bearer), "assessment.list", ref) as scope:
-            include_unpublished = "subject_teacher" in scope.context.roles
+            from ..institution.public import offering_actor_access
+
+            actor_access = offering_actor_access(
+                scope.session, tenant_id, scope.context.actor_id, offering_id
+            )
             items = _repo(scope).list_offering_assessments(
                 scope.context,
                 offering_id,
-                include_unpublished=include_unpublished,
+                include_unpublished=actor_access.is_assigned_teacher,
             )
             return OfficialAssessmentListResponse(items=items)
 
@@ -91,8 +95,16 @@ def build_assessments_router(access: TransactionalAccess) -> APIRouter:
     ) -> OfficialAssessmentDetail:
         ref = ResourceRef(tenant_id=tenant_id, kind="assessment", resource_id=assessment_id)
         with access.transaction(_token(bearer), "assessment.read", ref) as scope:
-            include_teacher = "subject_teacher" in scope.context.roles
-            return _repo(scope).get_assessment(
+            from ..institution.public import offering_actor_access
+
+            repo = _repo(scope)
+            info = repo.assessment_access_info(tenant_id, assessment_id)
+            include_teacher = False
+            if info is not None and "subject_teacher" in scope.context.roles:
+                include_teacher = offering_actor_access(
+                    scope.session, tenant_id, scope.context.actor_id, info.offering_id
+                ).is_assigned_teacher
+            return repo.get_assessment(
                 scope.context, assessment_id, include_teacher_fields=include_teacher
             )
 
@@ -328,6 +340,7 @@ def build_assessments_router(access: TransactionalAccess) -> APIRouter:
     @router.get(
         "/tenants/{tenant_id}/institution-performance",
         response_model=InstitutionPerformanceDashboardResponse,
+        operation_id="readInstitutionPerformance",
     )
     def get_institution_performance(
         tenant_id: UUID,
@@ -336,5 +349,30 @@ def build_assessments_router(access: TransactionalAccess) -> APIRouter:
         ref = ResourceRef(tenant_id=tenant_id, kind="institution", resource_id=tenant_id)
         with access.transaction(_token(bearer), "institution.performance.read", ref) as scope:
             return _repo(scope).get_institution_performance(scope.context)
+
+    @router.get(
+        "/tenants/{tenant_id}/department-performance",
+        response_model=InstitutionPerformanceDashboardResponse,
+        operation_id="readDepartmentPerformance",
+    )
+    def get_department_performance(
+        tenant_id: UUID,
+        department_id: UUID | None = None,
+        bearer: HTTPAuthorizationCredentials | None = bearer_dep,
+    ) -> InstitutionPerformanceDashboardResponse:
+        from ..institution.public import department_offerings_metadata
+
+        ref = ResourceRef(tenant_id=tenant_id, kind="institution", resource_id=tenant_id)
+        with access.transaction(_token(bearer), "department.performance.read", ref) as scope:
+            dept_offerings = department_offerings_metadata(
+                scope.session,
+                tenant_id,
+                scope.context.actor_id,
+                scope.context.roles,
+                department_id=department_id,
+            )
+            return _repo(scope).get_institution_performance(
+                scope.context, offering_ids={row[0] for row in dept_offerings}
+            )
 
     return router

@@ -354,56 +354,70 @@ export function MembershipsPage({ embedded = false }: { embedded?: boolean }) {
                       {
                         key: "actions",
                         header: "Actions",
-                        render: (m: MemberSummary) => (
-                          <div className="viora-row">
-                            <button
-                              type="button"
-                              className="viora-btn viora-btn-sm"
-                              onClick={() => {
-                                setRoleModalMember(m);
-                                const nextDefault =
-                                  ALL_INSTITUTION_ROLES.find((r) => !m.roles.includes(r)) ??
-                                  "subject_teacher";
-                                setRoleToGrant(nextDefault);
-                              }}
-                            >
-                              Roles
-                            </button>
-                            {m.status !== "active" && (
-                              <button
-                                type="button"
-                                className="viora-btn viora-btn-sm"
-                                onClick={() =>
-                                  setConfirmLifecycle({ member: m, nextStatus: "active" })
-                                }
-                              >
-                                Activate
-                              </button>
-                            )}
-                            {m.status === "active" && (
-                              <button
-                                type="button"
-                                className="viora-btn viora-btn-sm"
-                                onClick={() =>
-                                  setConfirmLifecycle({ member: m, nextStatus: "disabled" })
-                                }
-                              >
-                                Suspend
-                              </button>
-                            )}
-                            {m.status !== "revoked" && (
-                              <button
-                                type="button"
-                                className="viora-btn viora-btn-sm viora-btn-danger"
-                                onClick={() =>
-                                  setConfirmLifecycle({ member: m, nextStatus: "revoked" })
-                                }
-                              >
-                                Revoke
-                              </button>
-                            )}
-                          </div>
-                        ),
+                        render: (m: MemberSummary) => {
+                          const targetIsAdmin =
+                            m.roles.includes("institution_owner") ||
+                            m.roles.includes("institution_admin");
+                          const canManageTarget = flags.isOwner || !targetIsAdmin;
+                          const isSelf = m.user_id === auth.user?.user_id;
+                          return (
+                            <div className="viora-row">
+                              {canManageTarget && (
+                                <button
+                                  type="button"
+                                  className="viora-btn viora-btn-sm"
+                                  onClick={() => {
+                                    setRoleModalMember(m);
+                                    const nextDefault =
+                                      ALL_INSTITUTION_ROLES.find(
+                                        (r) =>
+                                          !m.roles.includes(r) &&
+                                          (flags.isOwner ||
+                                            (r !== "institution_owner" &&
+                                              r !== "institution_admin")),
+                                      ) ?? "subject_teacher";
+                                    setRoleToGrant(nextDefault);
+                                  }}
+                                >
+                                  Roles
+                                </button>
+                              )}
+                              {canManageTarget && !isSelf && m.status !== "active" && (
+                                <button
+                                  type="button"
+                                  className="viora-btn viora-btn-sm"
+                                  onClick={() =>
+                                    setConfirmLifecycle({ member: m, nextStatus: "active" })
+                                  }
+                                >
+                                  Activate
+                                </button>
+                              )}
+                              {canManageTarget && !isSelf && m.status === "active" && (
+                                <button
+                                  type="button"
+                                  className="viora-btn viora-btn-sm"
+                                  onClick={() =>
+                                    setConfirmLifecycle({ member: m, nextStatus: "disabled" })
+                                  }
+                                >
+                                  Suspend
+                                </button>
+                              )}
+                              {canManageTarget && !isSelf && m.status !== "revoked" && (
+                                <button
+                                  type="button"
+                                  className="viora-btn viora-btn-sm viora-btn-danger"
+                                  onClick={() =>
+                                    setConfirmLifecycle({ member: m, nextStatus: "revoked" })
+                                  }
+                                >
+                                  Revoke
+                                </button>
+                              )}
+                            </div>
+                          );
+                        },
                       },
                     ]
                   : []),
@@ -456,16 +470,19 @@ export function MembershipsPage({ embedded = false }: { embedded?: boolean }) {
                       <span style={{ fontSize: "0.84rem", fontWeight: 500 }}>
                         {ROLE_LABELS[r] ?? r}
                       </span>
-                      <button
-                        type="button"
-                        className="viora-btn viora-btn-sm viora-btn-danger"
-                        disabled={busy}
-                        onClick={() =>
-                          setConfirmRevokeRole({ member: roleModalMember, role: r })
-                        }
-                      >
-                        Revoke
-                      </button>
+                      {(flags.isOwner ||
+                        (r !== "institution_owner" && r !== "institution_admin")) && (
+                        <button
+                          type="button"
+                          className="viora-btn viora-btn-sm viora-btn-danger"
+                          disabled={busy}
+                          onClick={() =>
+                            setConfirmRevokeRole({ member: roleModalMember, role: r })
+                          }
+                        >
+                          Revoke
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>

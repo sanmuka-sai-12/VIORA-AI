@@ -50,6 +50,7 @@ export function CollegeFacultyPage() {
   const { snapshot: tenant } = useTenant();
   const tenantId = tenant.selectedTenantId;
   const flags = deriveRoleFlags(tenant.selectedInstitution?.roles ?? []);
+  const canManageDeptFaculty = flags.isAdmin || flags.isDepartmentHead;
   const feedback = useActionFeedback();
   const options = useTenantOptions({
     departments: true,
@@ -118,6 +119,15 @@ export function CollegeFacultyPage() {
   } | null>(null);
 
   const reload = useCallback(() => setReloadTick((t) => t + 1), []);
+
+  useEffect(() => {
+    if (!flags.isAdmin && flags.isDepartmentHead && !onboardDeptId && options.departments.length > 0) {
+      const firstActive = options.departments.find((d) => d.active);
+      if (firstActive) {
+        setOnboardDeptId(firstActive.id);
+      }
+    }
+  }, [flags.isAdmin, flags.isDepartmentHead, onboardDeptId, options.departments]);
 
   const loadFacultyResponsibilities = useCallback(
     async (userId: string) => {
@@ -358,6 +368,11 @@ export function CollegeFacultyPage() {
       return;
     }
 
+    if (!flags.isAdmin && !onboardDeptId) {
+      feedback.setValidationError("Select a department within your scope.");
+      return;
+    }
+
     setLatestInvite(null);
     let onboarded: MemberOnboardResponse | null = null;
     const ok = await feedback.runApiAction({
@@ -369,6 +384,7 @@ export function CollegeFacultyPage() {
             email: onboardEmail.trim(),
             display_name: onboardName.trim(),
             role: initialRole,
+            department_id: onboardDeptId || null,
           },
         }),
       fallbackError: "Unable to onboard faculty member.",
@@ -568,7 +584,7 @@ export function CollegeFacultyPage() {
         />
       )}
 
-      {flags.isAdmin && (
+      {canManageDeptFaculty && (
         <SectionCard
           title="Onboard Faculty Member"
           subtitle="Create or associate a faculty account by email, assign an academic role, and set their department profile."
@@ -609,7 +625,10 @@ export function CollegeFacultyPage() {
                   onChange={(e) => setInitialRole(e.target.value as InstitutionRole)}
                   disabled={adding}
                 >
-                  {FACULTY_ROLES.map((r) => (
+                  {(flags.isAdmin
+                    ? FACULTY_ROLES
+                    : (["subject_teacher", "class_coordinator"] as const)
+                  ).map((r) => (
                     <option key={r} value={r}>
                       {ROLE_LABELS[r]}
                     </option>
@@ -629,15 +648,16 @@ export function CollegeFacultyPage() {
                 />
               </FormField>
 
-              <FormField label="Department" htmlFor="faculty-onboard-dept">
+              <FormField label={flags.isAdmin ? "Department" : "Department *"} htmlFor="faculty-onboard-dept">
                 <select
                   id="faculty-onboard-dept"
                   className="viora-select"
                   value={onboardDeptId}
                   onChange={(e) => setOnboardDeptId(e.target.value)}
                   disabled={adding}
+                  required={!flags.isAdmin}
                 >
-                  <option value="">Select department...</option>
+                  {flags.isAdmin && <option value="">Select department...</option>}
                   {options.departments.map((d) => (
                     <option key={d.id} value={d.id}>
                       {d.name}
@@ -833,68 +853,79 @@ export function CollegeFacultyPage() {
               {
                 key: "actions",
                 header: "Actions",
-                render: (m) => (
-                  <div className="viora-row">
-                    <button
-                      type="button"
-                      className="viora-btn viora-btn-sm"
-                      onClick={() => openProfile(m)}
-                    >
-                      Profile
-                    </button>
-                    {flags.isAdmin && (
+                render: (m) => {
+                  const targetIsAdmin =
+                    m.roles.includes("institution_owner") ||
+                    m.roles.includes("institution_admin");
+                  const canManageTarget = flags.isOwner || !targetIsAdmin;
+                  const isSelf = m.user_id === auth.user?.user_id;
+                  return (
+                    <div className="viora-row">
                       <button
                         type="button"
                         className="viora-btn viora-btn-sm"
-                        onClick={() => openResponsibilities(m)}
+                        onClick={() => openProfile(m)}
                       >
-                        Responsibilities
+                        Profile
                       </button>
-                    )}
-                    {flags.isAdmin && (
-                      <button
-                        type="button"
-                        className="viora-btn viora-btn-sm"
-                        onClick={() =>
-                          setRoleModalMember({
-                            tenant_id: m.tenant_id,
-                            user_id: m.user_id,
-                            display_name: m.display_name,
-                            account_status: m.account_status as MemberSummary["account_status"],
-                            status: m.membership_status as MemberSummary["status"],
-                            roles: m.roles as InstitutionRole[],
-                          })
-                        }
-                      >
-                        Manage Roles
-                      </button>
-                    )}
-                    {flags.isAdmin && m.membership_status !== "active" && (
-                      <button
-                        type="button"
-                        className="viora-btn viora-btn-sm"
-                        onClick={() =>
-                          setConfirmLifecycle({ member: m, nextStatus: "active" })
-                        }
-                      >
-                        Activate
-                      </button>
-                    )}
-                    {flags.isAdmin &&
-                      m.membership_status === "active" &&
-                      m.user_id !== auth.user?.user_id && (
+                      {canManageDeptFaculty && canManageTarget && (
+                        <button
+                          type="button"
+                          className="viora-btn viora-btn-sm"
+                          onClick={() => openResponsibilities(m)}
+                        >
+                          Responsibilities
+                        </button>
+                      )}
+                      {flags.isAdmin && canManageTarget && (
                         <button
                           type="button"
                           className="viora-btn viora-btn-sm"
                           onClick={() =>
-                            setConfirmLifecycle({ member: m, nextStatus: "disabled" })
+                            setRoleModalMember({
+                              tenant_id: m.tenant_id,
+                              user_id: m.user_id,
+                              display_name: m.display_name,
+                              account_status: m.account_status as MemberSummary["account_status"],
+                              status: m.membership_status as MemberSummary["status"],
+                              roles: m.roles as InstitutionRole[],
+                            })
                           }
                         >
-                          Suspend
+                          Manage Roles
                         </button>
                       )}
-                  </div>
-                ),
+                      {flags.isAdmin &&
+                        canManageTarget &&
+                        !isSelf &&
+                        m.membership_status !== "active" && (
+                          <button
+                            type="button"
+                            className="viora-btn viora-btn-sm"
+                            onClick={() =>
+                              setConfirmLifecycle({ member: m, nextStatus: "active" })
+                            }
+                          >
+                            Activate
+                          </button>
+                        )}
+                      {flags.isAdmin &&
+                        canManageTarget &&
+                        m.membership_status === "active" &&
+                        !isSelf && (
+                          <button
+                            type="button"
+                            className="viora-btn viora-btn-sm"
+                            onClick={() =>
+                              setConfirmLifecycle({ member: m, nextStatus: "disabled" })
+                            }
+                          >
+                            Suspend
+                          </button>
+                        )}
+                    </div>
+                  );
+                },
               },
             ]}
           />
@@ -948,7 +979,12 @@ export function CollegeFacultyPage() {
                 </StatusBadge>
               </div>
             </div>
-            {flags.isAdmin && (
+            {(flags.isAdmin ||
+              (flags.isDepartmentHead &&
+                !selectedFaculty.roles.includes("institution_owner") &&
+                !selectedFaculty.roles.includes("institution_admin") &&
+                Boolean(selectedFaculty.department_id) &&
+                options.departments.some((d) => d.id === selectedFaculty.department_id))) && (
               <div className="viora-row">
                 <button
                   type="button"
@@ -986,15 +1022,16 @@ export function CollegeFacultyPage() {
                   disabled={busy}
                 />
               </FormField>
-              <FormField label="Department" htmlFor="edit-faculty-dept">
+              <FormField label={flags.isAdmin ? "Department" : "Department *"} htmlFor="edit-faculty-dept">
                 <select
                   id="edit-faculty-dept"
                   className="viora-select"
                   value={editDeptId}
                   onChange={(e) => setEditDeptId(e.target.value)}
                   disabled={busy}
+                  required={!flags.isAdmin}
                 >
-                  <option value="">Unassigned</option>
+                  {flags.isAdmin && <option value="">Unassigned</option>}
                   {options.departments.map((d) => (
                     <option key={d.id} value={d.id}>
                       {d.name}
@@ -1111,7 +1148,8 @@ export function CollegeFacultyPage() {
               </div>
             </div>
 
-            {roleModalMember.status === "active" && (
+            {roleModalMember.status === "active" &&
+              roleModalMember.user_id !== auth.user?.user_id && (
               <form
                 onSubmit={handleGrantRole}
                 className="viora-row"

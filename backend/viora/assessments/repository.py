@@ -1842,11 +1842,16 @@ class SqlAssessmentRepository:
         )
 
     def get_institution_performance(
-        self, context: TenantContext
+        self,
+        context: TenantContext,
+        *,
+        offering_ids: set[UUID] | None = None,
     ) -> InstitutionPerformanceDashboardResponse:
         from ..institution.public import institution_offerings_metadata
 
         all_offerings = institution_offerings_metadata(self.session, context.tenant_id)
+        if offering_ids is not None:
+            all_offerings = [row for row in all_offerings if row[0] in offering_ids]
         rows: list[InstitutionOfferingPerformanceRow] = []
         pcts: list[float] = []
         total_pub = 0

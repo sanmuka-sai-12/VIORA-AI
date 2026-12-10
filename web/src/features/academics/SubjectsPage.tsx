@@ -3,7 +3,13 @@ import type { SubjectSummary } from "../../api/client";
 import { useAuth } from "../../auth/AuthContext";
 import { DepartmentScopedCrudPage } from "./DepartmentScopedCrudPage";
 
-export function SubjectsPage({ embedded = false }: { embedded?: boolean }) {
+export function SubjectsPage({
+  embedded = false,
+  onOpenSubject,
+}: {
+  embedded?: boolean;
+  onOpenSubject?: (subjectId: string) => void;
+}) {
   const { apiClient } = useAuth();
   const config = useMemo(
     () => ({
@@ -17,6 +23,18 @@ export function SubjectsPage({ embedded = false }: { embedded?: boolean }) {
       emptyTitle: "No subjects configured",
       idColumnHeader: "Subject ID",
       idPrefix: "sub",
+      allowDepartmentHeadManage: true,
+      extraRowActions: onOpenSubject
+        ? (s: SubjectSummary) => (
+          <button
+            type="button"
+            className="viora-btn viora-btn-sm"
+            onClick={() => onOpenSubject(s.id)}
+          >
+            View Offerings
+          </button>
+        )
+        : undefined,
       archiveMessage: (s: SubjectSummary) =>
         `Change lifecycle status for "${s.name}"? Archiving prevents creating new subject offerings for this subject.`,
       listCall: (

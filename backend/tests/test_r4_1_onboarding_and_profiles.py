@@ -83,6 +83,40 @@ def test_r4_1_cross_tenant_profile_access_denied() -> None:
     )
 
 
+def test_inst1b_policy_rejects_unscoped_student_and_faculty_profile_reads() -> None:
+    tenant = uuid4()
+    teacher = uuid4()
+    student = uuid4()
+    faculty_target = uuid4()
+    stu_ref = ResourceRef(tenant_id=tenant, kind="student_profile", resource_id=student)
+    fac_ref = ResourceRef(tenant_id=tenant, kind="faculty_profile", resource_id=faculty_target)
+
+    no_teacher_dir = create_autospec(InstitutionDirectory, instance=True, spec_set=True)
+    no_teacher_dir.teacher_has_student.return_value = False
+    no_teacher_dir.can_view_faculty.return_value = False
+    no_teacher_ident = create_autospec(IdentityDirectory, instance=True, spec_set=True)
+    no_teacher_ident.active.return_value = TenantContext(
+        actor_id=teacher, tenant_id=tenant, roles=frozenset({"subject_teacher"})
+    )
+    scoped_policy = Policy(identities=no_teacher_ident, institutions=no_teacher_dir)
+    teacher_ctx = TenantContext(actor_id=teacher, tenant_id=tenant, roles=frozenset())
+    assert not scoped_policy.permits(teacher_ctx, "student.profile.read", stu_ref)
+    assert not scoped_policy.permits(teacher_ctx, "faculty.profile.read", fac_ref)
+
+    hod_id = uuid4()
+    no_hod_dir = create_autospec(InstitutionDirectory, instance=True, spec_set=True)
+    no_hod_dir.department_has_student.return_value = False
+    no_hod_dir.can_view_faculty.return_value = False
+    no_hod_ident = create_autospec(IdentityDirectory, instance=True, spec_set=True)
+    no_hod_ident.active.return_value = TenantContext(
+        actor_id=hod_id, tenant_id=tenant, roles=frozenset({"department_head"})
+    )
+    hod_policy = Policy(identities=no_hod_ident, institutions=no_hod_dir)
+    hod_ctx = TenantContext(actor_id=hod_id, tenant_id=tenant, roles=frozenset())
+    assert not hod_policy.permits(hod_ctx, "student.profile.read", stu_ref)
+    assert not hod_policy.permits(hod_ctx, "faculty.profile.read", fac_ref)
+
+
 def test_r4_1_onboarding_and_profile_contract_validation() -> None:
     valid = MemberOnboardCreate(
         email="student@college.edu",
@@ -98,6 +132,15 @@ def test_r4_1_onboarding_and_profile_contract_validation() -> None:
         role=InstitutionRole.subject_teacher,
     )
     assert invite_only.initial_password is None
+    update = StudentProfileUpdate(roll_number="  CS2026-001  ")
+    assert update.roll_number == "CS2026-001"
+    f_update = FacultyProfileUpdate(employee_code="  FAC-101  ")
+    assert f_update.employee_code == "FAC-101"
+
+    with pytest.raises(ValidationError):
+        StudentProfileUpdate(roll_number="   ")
+    with pytest.raises(ValidationError):
+        FacultyProfileUpdate(designation="   ")
 
     with pytest.raises(ValidationError):
         MemberOnboardCreate(

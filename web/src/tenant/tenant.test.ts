@@ -7,10 +7,12 @@ import {
 } from "../api/client.ts";
 import {
   buildNavigationItems,
+  canAccessRoute,
   defaultRouteForRoles,
   deriveRoleFlags,
   resolveRouteForResponsibilities,
 } from "./navigation.ts";
+import { evaluateRouteAccess } from "../auth/routeGuard.ts";
 import { createTenantController } from "./tenantState.ts";
 import {
   advanceCursorPage,
@@ -446,4 +448,80 @@ test("resolveRouteForResponsibilities redirects unassigned teaching routes to va
     ),
     "teacher-subjects",
   );
+});
+
+test("canAccessRoute and evaluateRouteAccess block direct unauthorized routes while preserving multi-role and activation", () => {
+  assert.equal(canAccessRoute("head-students", ["department_head"], true), false);
+  assert.equal(canAccessRoute("head-academics", ["subject_teacher"], true), false);
+  assert.equal(canAccessRoute("teacher-department", ["department_head"], true), true);
+  assert.equal(
+    canAccessRoute("teacher-department", ["department_head"], true, {
+      hasHomeroom: false,
+      hasTeachingSubjects: false,
+      hasHeadedDepartments: false,
+    }),
+    false,
+  );
+  assert.equal(
+    canAccessRoute("teacher-subjects", ["department_head", "subject_teacher"], true, {
+      hasHomeroom: false,
+      hasTeachingSubjects: true,
+      hasHeadedDepartments: true,
+    }),
+    true,
+  );
+  assert.equal(canAccessRoute("activate", [], false), true);
+
+  const hodNav = buildNavigationItems(["department_head"], true);
+  assert.deepEqual(
+    hodNav.map((i) => i.route),
+    [
+      "teacher-department",
+      "hod-faculty",
+      "hod-students",
+      "hod-academics",
+      "hod-subjects",
+      "hod-performance",
+      "hod-materials",
+      "hod-announcements",
+      "account-password",
+    ],
+  );
+  assert.equal(defaultRouteForRoles(["department_head"], true), "teacher-department");
+  assert.equal(
+    canAccessRoute("hod-subjects", ["department_head"], true),
+    true,
+  );
+  assert.equal(
+    canAccessRoute("hod-subjects", ["department_head"], true, {
+      hasHomeroom: false,
+      hasTeachingSubjects: false,
+      hasHeadedDepartments: false,
+    }),
+    false,
+  );
+  assert.equal(
+    canAccessRoute("hod-faculty", ["subject_teacher"], true),
+    false,
+  );
+
+  const hodTeacherNav = buildNavigationItems(["department_head", "subject_teacher", "class_coordinator"], true, {
+    hasHomeroom: true,
+    hasTeachingSubjects: true,
+    hasHeadedDepartments: true,
+  });
+  assert.equal(hodTeacherNav.some((i) => i.route === "teacher-class"), true);
+  assert.equal(hodTeacherNav.some((i) => i.route === "teacher-subjects"), true);
+  assert.equal(hodTeacherNav.some((i) => i.route === "teacher-department"), true);
+
+  const denied = evaluateRouteAccess({
+    authStatus: "authenticated",
+    requestedRoute: "head-students",
+    hasSelectedInstitution: true,
+    tenantStatus: "ready",
+    defaultRoute: "teacher-department",
+    routeAllowed: canAccessRoute("head-students", ["department_head"], true),
+  });
+  assert.equal(denied.allowed, false);
+  assert.equal(denied.effectiveRoute, "teacher-department");
 });

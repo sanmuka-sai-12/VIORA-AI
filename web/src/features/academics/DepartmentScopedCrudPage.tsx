@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useAuth } from "../../auth/AuthContext";
 import { FormField, PageHeader, UuidChip } from "../../components/common/UiPrimitives";
 import { deriveRoleFlags } from "../../tenant/navigation";
@@ -28,6 +28,8 @@ interface DepartmentScopedCrudConfig<T extends DepartmentScopedEntity> {
   idColumnHeader: string;
   idPrefix: string;
   archiveMessage: (item: T) => string;
+  allowDepartmentHeadManage?: boolean;
+  extraRowActions?: (item: T) => ReactNode;
   listCall: (
     tenantId: string,
     query: { department_id?: string; active?: boolean; cursor?: string; limit: number },
@@ -59,6 +61,8 @@ export function DepartmentScopedCrudPage<T extends DepartmentScopedEntity>({
   const { snapshot: tenant } = useTenant();
   const tenantId = tenant.selectedTenantId;
   const flags = deriveRoleFlags(tenant.selectedInstitution?.roles ?? []);
+  const canManage =
+    flags.isAdmin || (Boolean(config.allowDepartmentHeadManage) && flags.isDepartmentHead);
   const feedback = useActionFeedback();
   const options = useTenantOptions({ departments: true });
 
@@ -68,6 +72,15 @@ export function DepartmentScopedCrudPage<T extends DepartmentScopedEntity>({
   const [createDeptId, setCreateDeptId] = useState("");
   const [editName, setEditName] = useState("");
   const [editDeptId, setEditDeptId] = useState("");
+
+  useEffect(() => {
+    if (!flags.isAdmin && config.allowDepartmentHeadManage && !createDeptId && options.departments.length > 0) {
+      const firstActive = options.departments.find((d) => d.active);
+      if (firstActive) {
+        setCreateDeptId(firstActive.id);
+      }
+    }
+  }, [config.allowDepartmentHeadManage, createDeptId, flags.isAdmin, options.departments]);
 
   const fetcher = useCallback(
     ({ cursor, limit }: { cursor?: string; limit: number }) =>
@@ -88,12 +101,18 @@ export function DepartmentScopedCrudPage<T extends DepartmentScopedEntity>({
       feedback.setValidationError(err);
       return false;
     }
+    if (!flags.isAdmin && !createDeptId) {
+      feedback.setValidationError("Select a department within your scope.");
+      return false;
+    }
     return feedback.runApiAction({
       call: () => config.createCall(tenantId, { name: createName.trim(), department_id: createDeptId || null }),
       fallbackError: `Failed to create ${config.entityLower}.`,
       onSuccess: (data) => {
         setCreateName("");
-        setCreateDeptId("");
+        if (flags.isAdmin) {
+          setCreateDeptId("");
+        }
         feedback.setActionSuccess(`${config.entityLabel} "${data.name}" created.`);
         list.resetToFirstPage();
         list.reload();
@@ -157,15 +176,16 @@ export function DepartmentScopedCrudPage<T extends DepartmentScopedEntity>({
         </FormField>
       </div>
       <div style={isEdit ? undefined : { flex: 1, minWidth: "200px" }}>
-        <FormField label="Department (optional)" htmlFor={`${prefix}-dept`}>
+        <FormField label={flags.isAdmin ? "Department (optional)" : "Department *"} htmlFor={`${prefix}-dept`}>
           <select
             id={`${prefix}-dept`}
             className="viora-select"
             value={deptVal}
             onChange={(e) => onDept(e.target.value)}
             disabled={busy}
+            required={!flags.isAdmin}
           >
-            <option value="">No department</option>
+            {flags.isAdmin && <option value="">No department</option>}
             {(isEdit ? options.departments : options.departments.filter((d) => d.active)).map((d) => (
               <option key={d.id} value={d.id}>
                 {d.name}
@@ -187,7 +207,9 @@ export function DepartmentScopedCrudPage<T extends DepartmentScopedEntity>({
         list={list}
         activeFilter={activeFilter}
         onActiveFilterChange={setActiveFilter}
-        canCreate={flags.isAdmin}
+        showStatusFilter={canManage}
+        statusFilterAriaLabel={`Filter ${config.entityLower}s by status`}
+        canCreate={canManage}
         createTitle={`Create ${config.entityLabel}`}
         createSubmitLabel={`Create ${config.entityLower}`}
         onCreate={handleCreate}
@@ -229,8 +251,9 @@ export function DepartmentScopedCrudPage<T extends DepartmentScopedEntity>({
               (item.department_id ? <UuidChip value={item.department_id} /> : "Unassigned"),
           },
         ]}
-        canEditRow={() => flags.isAdmin}
-        canToggleRow={() => flags.isAdmin}
+        extraRowActions={config.extraRowActions}
+        canEditRow={() => canManage}
+        canToggleRow={() => canManage}
         editModalTitle={`Edit ${config.entityLabel}`}
         onOpenEdit={(item) => {
           setEditName(item.name);

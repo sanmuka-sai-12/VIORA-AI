@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { SectionSummary } from "../../api/client";
 import { useAuth } from "../../auth/AuthContext";
 import { FormField, PageHeader, UuidChip } from "../../components/common/UiPrimitives";
@@ -16,6 +16,7 @@ export function SectionsPage({ embedded = false }: { embedded?: boolean }) {
   const { snapshot: tenant } = useTenant();
   const tenantId = tenant.selectedTenantId;
   const flags = deriveRoleFlags(tenant.selectedInstitution?.roles ?? []);
+  const canManage = flags.isAdmin || flags.isDepartmentHead;
   const feedback = useActionFeedback();
   const options = useTenantOptions({ semesters: true, programmes: true, members: true });
 
@@ -29,6 +30,15 @@ export function SectionsPage({ embedded = false }: { embedded?: boolean }) {
   const [editSemesterId, setEditSemesterId] = useState("");
   const [editProgrammeId, setEditProgrammeId] = useState("");
   const [coordsSection, setCoordsSection] = useState<SectionSummary | null>(null);
+
+  useEffect(() => {
+    if (!flags.isAdmin && flags.isDepartmentHead && !createProgrammeId && options.programmes.length > 0) {
+      const firstActive = options.programmes.find((p) => p.active);
+      if (firstActive) {
+        setCreateProgrammeId(firstActive.id);
+      }
+    }
+  }, [createProgrammeId, flags.isAdmin, flags.isDepartmentHead, options.programmes]);
 
   const fetcher = useCallback(
     ({ cursor, limit }: { cursor?: string; limit: number }) =>
@@ -56,6 +66,10 @@ export function SectionsPage({ embedded = false }: { embedded?: boolean }) {
       feedback.setValidationError(nameErr ?? semErr ?? "Invalid section inputs.");
       return false;
     }
+    if (!flags.isAdmin && !createProgrammeId) {
+      feedback.setValidationError("Select a department programme for the section.");
+      return false;
+    }
     return feedback.runApiAction({
       call: () =>
         apiClient.POST("/api/v1/tenants/{tenant_id}/sections", {
@@ -69,7 +83,9 @@ export function SectionsPage({ embedded = false }: { embedded?: boolean }) {
       fallbackError: "Failed to create section.",
       onSuccess: (data) => {
         setCreateName("");
-        setCreateProgrammeId("");
+        if (flags.isAdmin) {
+          setCreateProgrammeId("");
+        }
         feedback.setActionSuccess(`Section "${data.name}" created.`);
         list.resetToFirstPage();
         list.reload();
@@ -88,7 +104,7 @@ export function SectionsPage({ embedded = false }: { embedded?: boolean }) {
       call: () =>
         apiClient.PATCH("/api/v1/tenants/{tenant_id}/sections/{section_id}", {
           params: { path: { tenant_id: tenantId, section_id: target.id } },
-          body: flags.isAdmin
+          body: canManage
             ? {
               name: editName.trim(),
               semester_id: editSemesterId || null,
@@ -138,7 +154,8 @@ export function SectionsPage({ embedded = false }: { embedded?: boolean }) {
         list={list}
         activeFilter={activeFilter}
         onActiveFilterChange={setActiveFilter}
-        canCreate={flags.isAdmin}
+        showStatusFilter={canManage}
+        canCreate={canManage}
         createTitle="Create Class Section"
         createSubmitLabel="Create section"
         createFormClassName="viora-grid-3"
@@ -176,15 +193,16 @@ export function SectionsPage({ embedded = false }: { embedded?: boolean }) {
                   ))}
               </select>
             </FormField>
-            <FormField label="Programme (optional)" htmlFor="sec-create-prog">
+            <FormField label={flags.isAdmin ? "Programme (optional)" : "Programme *"} htmlFor="sec-create-prog">
               <select
                 id="sec-create-prog"
                 className="viora-select"
                 value={createProgrammeId}
                 onChange={(e) => setCreateProgrammeId(e.target.value)}
                 disabled={busy}
+                required={!flags.isAdmin}
               >
-                <option value="">None</option>
+                {flags.isAdmin && <option value="">None</option>}
                 {options.programmes
                   .filter((p) => p.active)
                   .map((p) => (
@@ -199,7 +217,7 @@ export function SectionsPage({ embedded = false }: { embedded?: boolean }) {
         directoryTitle="Sections"
         extraFilters={
           <>
-            {flags.isAdmin && options.semesters.length > 0 && (
+            {(flags.isAdmin || flags.isDepartmentHead) && options.semesters.length > 0 && (
               <select
                 className="viora-select viora-select-inline"
                 aria-label="Filter sections by semester"
@@ -247,6 +265,7 @@ export function SectionsPage({ embedded = false }: { embedded?: boolean }) {
             key: "semester",
             header: "Semester",
             render: (s) =>
+              s.semester_name ??
               resolveLabelById(options.semesters, s.semester_id) ?? (
                 <UuidChip value={s.semester_id} />
               ),
@@ -255,21 +274,26 @@ export function SectionsPage({ embedded = false }: { embedded?: boolean }) {
             key: "programme",
             header: "Programme",
             render: (s) =>
+              s.programme_name ??
               resolveLabelById(options.programmes, s.programme_id) ??
               (s.programme_id ? <UuidChip value={s.programme_id} /> : "Unassigned"),
           },
         ]}
-        extraRowActions={(s) => (
-          <button
-            type="button"
-            className="viora-btn viora-btn-sm"
-            onClick={() => setCoordsSection(s)}
-          >
-            Coordinators
-          </button>
-        )}
-        canEditRow={() => flags.isAdmin || flags.isClassCoordinator}
-        canToggleRow={() => flags.isAdmin}
+        extraRowActions={
+          canManage || flags.isClassCoordinator
+            ? (s) => (
+                <button
+                  type="button"
+                  className="viora-btn viora-btn-sm"
+                  onClick={() => setCoordsSection(s)}
+                >
+                  Coordinators
+                </button>
+              )
+            : undefined
+        }
+        canEditRow={() => canManage || flags.isClassCoordinator}
+        canToggleRow={() => canManage}
         editModalTitle="Edit Section"
         onOpenEdit={(s) => {
           setEditName(s.name);
@@ -289,7 +313,7 @@ export function SectionsPage({ embedded = false }: { embedded?: boolean }) {
                 required
               />
             </FormField>
-            {flags.isAdmin && (
+            {canManage && (
               <>
                 <FormField label="Semester" htmlFor="sec-edit-sem">
                   <select
@@ -307,15 +331,16 @@ export function SectionsPage({ embedded = false }: { embedded?: boolean }) {
                     ))}
                   </select>
                 </FormField>
-                <FormField label="Programme (optional)" htmlFor="sec-edit-prog">
+                <FormField label={flags.isAdmin ? "Programme (optional)" : "Programme *"} htmlFor="sec-edit-prog">
                   <select
                     id="sec-edit-prog"
                     className="viora-select"
                     value={editProgrammeId}
                     onChange={(e) => setEditProgrammeId(e.target.value)}
                     disabled={busy}
+                    required={!flags.isAdmin}
                   >
-                    <option value="">None</option>
+                    {flags.isAdmin && <option value="">None</option>}
                     {options.programmes.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.name}
@@ -340,7 +365,7 @@ export function SectionsPage({ embedded = false }: { embedded?: boolean }) {
           open={coordsSection !== null}
           title={`Class Coordinators — ${coordsSection.name}`}
           subtitle="Users must hold the class_coordinator role within an active institutional membership."
-          canManage={flags.isAdmin}
+          canManage={canManage}
           eligibleRoleFilter="class_coordinator"
           assignActionLabel="Assign coordinator"
           revokeActionLabel="Revoke coordinator"

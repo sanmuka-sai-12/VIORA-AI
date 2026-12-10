@@ -11,11 +11,18 @@ import { useActionFeedback } from "../common/useActionFeedback";
 import { useCursorList } from "../common/useCursorList";
 import { resolveLabelById, useTenantOptions } from "../common/useTenantOptions";
 
-export function OfferingsPage({ embedded = false }: { embedded?: boolean }) {
+export function OfferingsPage({
+  embedded = false,
+  onOpenClassroom,
+}: {
+  embedded?: boolean;
+  onOpenClassroom?: (offeringId: string) => void;
+}) {
   const { apiClient } = useAuth();
   const { snapshot: tenant } = useTenant();
   const tenantId = tenant.selectedTenantId;
   const flags = deriveRoleFlags(tenant.selectedInstitution?.roles ?? []);
+  const canManage = flags.isAdmin || flags.isDepartmentHead;
   const feedback = useActionFeedback();
   const options = useTenantOptions({ sections: true, subjects: true, members: true });
 
@@ -51,8 +58,8 @@ export function OfferingsPage({ embedded = false }: { embedded?: boolean }) {
   );
   const list = useCursorList<SubjectOfferingSummary>(tenantId, fetcher);
 
-  const canViewTeachers = flags.isAdmin || flags.isSubjectTeacher || flags.isClassCoordinator;
-  const canViewEnrolments = flags.isAdmin || flags.isSubjectTeacher;
+  const canViewTeachers = canManage || flags.isSubjectTeacher || flags.isClassCoordinator;
+  const canViewEnrolments = canManage || flags.isSubjectTeacher;
 
   const handleCreate = async () => {
     if (!tenantId) return false;
@@ -130,7 +137,7 @@ export function OfferingsPage({ embedded = false }: { embedded?: boolean }) {
         <PageHeader
           title="Subject Offerings, Teachers & Enrolments"
           subtitle={
-            flags.isAdmin
+            canManage
               ? "Publish section-subject offerings, assign instructors, and enrol students."
               : flags.isStudent
                 ? "Active subject offerings in which you are currently enrolled."
@@ -145,9 +152,9 @@ export function OfferingsPage({ embedded = false }: { embedded?: boolean }) {
         list={list}
         activeFilter={activeFilter}
         onActiveFilterChange={setActiveFilter}
-        showStatusFilter={flags.isAdmin}
+        showStatusFilter={canManage}
         statusFilterAriaLabel="Filter offerings by status"
-        canCreate={flags.isAdmin}
+        canCreate={canManage}
         createTitle="Create Subject Offering"
         createSubmitLabel="Create offering"
         createFormClassName="viora-grid-3"
@@ -257,19 +264,34 @@ export function OfferingsPage({ embedded = false }: { embedded?: boolean }) {
             key: "section",
             header: "Section",
             render: (o) =>
-              resolveLabelById(options.sections, o.section_id) ?? <UuidChip value={o.section_id} />,
+              o.section_name ??
+              resolveLabelById(options.sections, o.section_id) ?? (
+                <UuidChip value={o.section_id} />
+              ),
           },
           {
             key: "subject",
             header: "Subject",
             render: (o) =>
-              resolveLabelById(options.subjects, o.subject_id) ?? <UuidChip value={o.subject_id} />,
+              o.subject_name ??
+              resolveLabelById(options.subjects, o.subject_id) ?? (
+                <UuidChip value={o.subject_id} />
+              ),
           },
         ]}
         extraRowActions={
-          canViewTeachers || canViewEnrolments
+          canViewTeachers || canViewEnrolments || onOpenClassroom
             ? (o) => (
               <>
+                {onOpenClassroom && o.active && (
+                  <button
+                    type="button"
+                    className="viora-btn viora-btn-sm viora-btn-primary"
+                    onClick={() => onOpenClassroom(o.id)}
+                  >
+                    Classroom
+                  </button>
+                )}
                 {canViewTeachers && (
                   <button
                     type="button"
@@ -292,8 +314,8 @@ export function OfferingsPage({ embedded = false }: { embedded?: boolean }) {
             )
             : undefined
         }
-        canEditRow={() => flags.isAdmin}
-        canToggleRow={() => flags.isAdmin}
+        canEditRow={() => canManage}
+        canToggleRow={() => canManage}
         editModalTitle="Edit Offering"
         onOpenEdit={(o) => {
           setEditName(o.name);
@@ -361,7 +383,7 @@ export function OfferingsPage({ embedded = false }: { embedded?: boolean }) {
               ? "Assigned teachers must hold active membership with the subject_teacher role."
               : "Enrolled students must hold active membership with the student role."
           }
-          canManage={flags.isAdmin}
+          canManage={canManage}
           eligibleRoleFilter={assignmentMode.kind === "teachers" ? "subject_teacher" : "student"}
           assignActionLabel={assignmentMode.kind === "teachers" ? "Assign teacher" : "Enrol student"}
           revokeActionLabel={assignmentMode.kind === "teachers" ? "Revoke teacher" : "Withdraw"}

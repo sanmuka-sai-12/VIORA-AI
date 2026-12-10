@@ -35,11 +35,17 @@ type ClassroomTab = "overview" | "materials" | "announcements" | "assessments" |
 export function ClassroomPage({
   mode,
   initialOfferingId,
+  initialTab = "overview",
   onNavigate,
+  onBack,
+  backLabel = "Back",
 }: {
-  mode: "teacher" | "student";
+  mode: "teacher" | "student" | "hod";
   initialOfferingId?: string;
+  initialTab?: ClassroomTab;
   onNavigate?: (route: AppRouteId) => void;
+  onBack?: () => void;
+  backLabel?: string;
 }) {
   const { apiClient, controller: authController, snapshot: auth } = useAuth();
   const { snapshot: tenant } = useTenant();
@@ -47,14 +53,14 @@ export function ClassroomPage({
   const userId = auth.user?.user_id;
   const flags = deriveRoleFlags(tenant.selectedInstitution?.roles ?? []);
   const feedback = useActionFeedback();
-  const options = useTenantOptions({ members: mode === "teacher" });
+  const options = useTenantOptions({ members: mode === "teacher" || mode === "hod" });
 
   const [classrooms, setClassrooms] = useState<AssignedOfferingSummary[]>([]);
   const [loadingClassrooms, setLoadingClassrooms] = useState(false);
   const [classroomsError, setClassroomsError] =
     useState<NormalizedApiError | null>(null);
   const [selectedOfferingId, setSelectedOfferingId] = useState("");
-  const [activeTab, setActiveTab] = useState<ClassroomTab>("overview");
+  const [activeTab, setActiveTab] = useState<ClassroomTab>(initialTab);
 
   // Materials state
   const [materials, setMaterials] = useState<SourceSummary[]>([]);
@@ -93,21 +99,55 @@ export function ClassroomPage({
   const [deletingAnn, setDeletingAnn] =
     useState<ClassroomAnnouncementSummary | null>(null);
 
-  // Students roster state (teacher/admin only)
+  // Students roster state (teacher/admin/hod)
   const [roster, setRoster] = useState<StudentProfileSummary[]>([]);
   const [rosterLoading, setRosterLoading] = useState(false);
   const [rosterSearch, setRosterSearch] = useState("");
   const [showCoTeachers, setShowCoTeachers] = useState(false);
+  const [showEnrolmentsModal, setShowEnrolmentsModal] = useState(false);
 
   const isTeacherView = mode === "teacher" && (flags.isSubjectTeacher || flags.isAdmin);
+  const isSupervisoryView = mode === "hod" && (flags.isDepartmentHead || flags.isAdmin);
+  const canViewRosterAndPerf = isTeacherView || isSupervisoryView;
   const activeClassroom =
     classrooms.find((c) => c.offering_id === selectedOfferingId) ?? null;
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
 
   const loadClassrooms = useCallback(async () => {
     if (!tenantId) return;
     setLoadingClassrooms(true);
     setClassroomsError(null);
     try {
+      if (mode === "hod") {
+        const res = await authController.runWithFreshToken(() =>
+          apiClient.GET("/api/v1/tenants/{tenant_id}/department-overview", {
+            params: { path: { tenant_id: tenantId } },
+          }),
+        );
+        if (res.data) {
+          const list = res.data.offerings;
+          setClassrooms(list);
+          setSelectedOfferingId((prev) =>
+            initialOfferingId && list.some((c) => c.offering_id === initialOfferingId)
+              ? initialOfferingId
+              : prev && list.some((c) => c.offering_id === prev)
+                ? prev
+                : list[0]?.offering_id ?? "",
+          );
+        } else {
+          setClassroomsError(
+            normalizeApiError(
+              res.error,
+              res.response.status,
+              "Unable to load department classrooms.",
+            ),
+          );
+        }
+        return;
+      }
       const res = await authController.runWithFreshToken(() =>
         apiClient.GET("/api/v1/tenants/{tenant_id}/my-classrooms", {
           params: { path: { tenant_id: tenantId } },
@@ -202,7 +242,7 @@ export function ClassroomPage({
   }, [apiClient, authController, selectedOfferingId, tenantId]);
 
   const loadRoster = useCallback(async () => {
-    if (!tenantId || !selectedOfferingId || !isTeacherView) {
+    if (!tenantId || !selectedOfferingId || !canViewRosterAndPerf) {
       setRoster([]);
       return;
     }
@@ -222,17 +262,17 @@ export function ClassroomPage({
     } finally {
       setRosterLoading(false);
     }
-  }, [apiClient, authController, isTeacherView, rosterSearch, selectedOfferingId, tenantId]);
+  }, [apiClient, authController, canViewRosterAndPerf, rosterSearch, selectedOfferingId, tenantId]);
 
   useEffect(() => {
     setFolderFilter("all");
     setShowAiToolsFor(null);
     void loadMaterials();
     void loadAnnouncements();
-    if (isTeacherView) {
+    if (canViewRosterAndPerf) {
       void loadRoster();
     }
-  }, [isTeacherView, loadAnnouncements, loadMaterials, loadRoster]);
+  }, [canViewRosterAndPerf, loadAnnouncements, loadMaterials, loadRoster]);
 
   const handleUploadMaterial = async (e: FormEvent) => {
     e.preventDefault();
@@ -493,14 +533,30 @@ export function ClassroomPage({
   return (
     <div className="viora-stack">
       <PageHeader
-        title={isTeacherView ? "My Teaching Subjects" : "My Classrooms"}
+        title={
+          isSupervisoryView
+            ? activeClassroom?.offering_name ?? "Department Classroom"
+            : isTeacherView
+              ? "My Teaching Subjects"
+              : "My Classrooms"
+        }
         subtitle={
-          isTeacherView
-            ? "Subject-section classrooms for study materials, announcements, and enrolled students."
-            : "Enrolled subject-section classrooms, published study materials, and announcements."
+          isSupervisoryView
+            ? "Department head supervisory view: published materials, classroom announcements, rosters, teachers, enrolments, and performance."
+            : isTeacherView
+              ? "Subject-section classrooms for study materials, announcements, and enrolled students."
+              : "Enrolled subject-section classrooms, published study materials, and announcements."
         }
         actions={
-          !isTeacherView && onNavigate ? (
+          onBack ? (
+            <button
+              type="button"
+              className="viora-btn viora-btn-sm"
+              onClick={onBack}
+            >
+              {backLabel}
+            </button>
+          ) : !isTeacherView && !isSupervisoryView && onNavigate ? (
             <button
               type="button"
               className="viora-btn viora-btn-sm viora-btn-primary"
@@ -576,7 +632,7 @@ export function ClassroomPage({
                       id: "assessments",
                       label: "Assessments",
                     },
-                    ...(isTeacherView
+                    ...(canViewRosterAndPerf
                       ? [
                           { id: "performance" as const, label: "Performance" },
                           { id: "students" as const, label: `Students (${roster.length})` },
@@ -602,14 +658,25 @@ export function ClassroomPage({
                   title={activeClassroom.offering_name}
                   subtitle={`${activeClassroom.subject_name} · ${activeClassroom.section_name}`}
                   actions={
-                    isTeacherView ? (
-                      <button
-                        type="button"
-                        className="viora-btn viora-btn-sm"
-                        onClick={() => setShowCoTeachers(true)}
-                      >
-                        Co-Teachers
-                      </button>
+                    canViewRosterAndPerf ? (
+                      <div className="viora-row">
+                        <button
+                          type="button"
+                          className="viora-btn viora-btn-sm"
+                          onClick={() => setShowCoTeachers(true)}
+                        >
+                          {isSupervisoryView ? "Manage Teachers" : "Co-Teachers"}
+                        </button>
+                        {isSupervisoryView && (
+                          <button
+                            type="button"
+                            className="viora-btn viora-btn-sm"
+                            onClick={() => setShowEnrolmentsModal(true)}
+                          >
+                            Manage Enrolments
+                          </button>
+                        )}
+                      </div>
                     ) : undefined
                   }
                 >
@@ -873,7 +940,7 @@ export function ClassroomPage({
                                 >
                                   View / Download
                                 </button>
-                                {!isTeacherView && (
+                                {!isTeacherView && !isSupervisoryView && (
                                   <button
                                     type="button"
                                     className="viora-btn viora-btn-sm viora-btn-primary"
@@ -1100,17 +1167,18 @@ export function ClassroomPage({
                   tenantId={tenantId}
                   offeringId={activeClassroom.offering_id}
                   isTeacherView={isTeacherView}
+                  readOnlySupervisor={isSupervisoryView}
                 />
               )}
 
-              {activeTab === "performance" && isTeacherView && tenantId && (
+              {activeTab === "performance" && canViewRosterAndPerf && tenantId && (
                 <SubjectPerformancePanel
                   tenantId={tenantId}
                   offeringId={activeClassroom.offering_id}
                 />
               )}
 
-              {activeTab === "students" && isTeacherView && (
+              {activeTab === "students" && canViewRosterAndPerf && (
                 <SectionCard
                   title={`Enrolled Students (${roster.length})`}
                   subtitle="Ordered by roll number."
@@ -1301,14 +1369,17 @@ export function ClassroomPage({
       {tenantId && activeClassroom && showCoTeachers && (
         <AssignmentModal
           open
-          title={`Co-Teachers — ${activeClassroom.offering_name}`}
+          title={`Teachers — ${activeClassroom.offering_name}`}
           subtitle="Subject teachers assigned to this offering."
-          canManage={flags.isAdmin}
+          canManage={flags.isAdmin || flags.isDepartmentHead}
           eligibleRoleFilter="subject_teacher"
           assignActionLabel="Assign teacher"
           revokeActionLabel="Revoke"
           members={options.members}
-          onClose={() => setShowCoTeachers(false)}
+          onClose={() => {
+            setShowCoTeachers(false);
+            void loadClassrooms();
+          }}
           listFn={() =>
             apiClient.GET("/api/v1/tenants/{tenant_id}/offerings/{offering_id}/teachers", {
               params: {
@@ -1326,6 +1397,51 @@ export function ClassroomPage({
           revokeFn={(uid) =>
             apiClient.POST(
               "/api/v1/tenants/{tenant_id}/offerings/{offering_id}/teachers/{user_id}/revoke",
+              {
+                params: {
+                  path: {
+                    tenant_id: tenantId,
+                    offering_id: activeClassroom.offering_id,
+                    user_id: uid,
+                  },
+                },
+              },
+            )
+          }
+        />
+      )}
+
+      {tenantId && activeClassroom && showEnrolmentsModal && (
+        <AssignmentModal
+          open
+          title={`Student Enrolments — ${activeClassroom.offering_name}`}
+          subtitle="Enrolled students must hold active membership with the student role."
+          canManage={flags.isAdmin || flags.isDepartmentHead}
+          eligibleRoleFilter="student"
+          assignActionLabel="Enrol student"
+          revokeActionLabel="Withdraw"
+          members={options.members}
+          onClose={() => {
+            setShowEnrolmentsModal(false);
+            void loadRoster();
+          }}
+          listFn={() =>
+            apiClient.GET("/api/v1/tenants/{tenant_id}/offerings/{offering_id}/enrolments", {
+              params: {
+                path: { tenant_id: tenantId, offering_id: activeClassroom.offering_id },
+                query: { limit: 100 },
+              },
+            })
+          }
+          assignFn={(uid) =>
+            apiClient.POST("/api/v1/tenants/{tenant_id}/offerings/{offering_id}/enrolments", {
+              params: { path: { tenant_id: tenantId, offering_id: activeClassroom.offering_id } },
+              body: { user_id: uid },
+            })
+          }
+          revokeFn={(uid) =>
+            apiClient.POST(
+              "/api/v1/tenants/{tenant_id}/offerings/{offering_id}/enrolments/{user_id}/withdraw",
               {
                 params: {
                   path: {

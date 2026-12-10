@@ -74,6 +74,56 @@ class InstitutionDirectory(Protocol):
         self, tenant_id: UUID, teacher_user_id: UUID, student_user_id: UUID
     ) -> bool: ...
 
+    def headed_department_ids(
+        self, tenant_id: UUID, user_id: UUID
+    ) -> tuple[UUID, ...]: ...
+
+    def coordinated_section_ids(
+        self, tenant_id: UUID, user_id: UUID
+    ) -> tuple[UUID, ...]: ...
+
+    def taught_offering_ids(
+        self, tenant_id: UUID, user_id: UUID
+    ) -> tuple[UUID, ...]: ...
+
+    def section_department(
+        self, tenant_id: UUID, section_id: UUID
+    ) -> UUID | None: ...
+
+    def offering_departments(
+        self, tenant_id: UUID, offering_id: UUID
+    ) -> tuple[UUID | None, UUID | None]: ...
+
+    def department_has_student(
+        self, tenant_id: UUID, hod_user_id: UUID, student_user_id: UUID
+    ) -> bool: ...
+
+    def department_has_primary_student(
+        self, tenant_id: UUID, hod_user_id: UUID, student_user_id: UUID
+    ) -> bool: ...
+
+    def department_has_primary_faculty(
+        self, tenant_id: UUID, hod_user_id: UUID, faculty_user_id: UUID
+    ) -> bool: ...
+
+    def department_has_offering(
+        self,
+        tenant_id: UUID,
+        hod_user_id: UUID,
+        offering_id: UUID,
+        *,
+        require_active: bool = True,
+        same_department: bool = False,
+    ) -> bool: ...
+
+    def can_view_faculty(
+        self,
+        tenant_id: UUID,
+        actor_user_id: UUID,
+        faculty_user_id: UUID,
+        roles: frozenset[str],
+    ) -> bool: ...
+
 
 class AcademicRepository(Protocol):
     def lock_resource(self, tenant_id: UUID, kind: str, resource_id: UUID) -> None: ...
@@ -267,6 +317,7 @@ class AcademicRepository(Protocol):
         tenant_id: UUID,
         *,
         actor_id: UUID | None,
+        roles: frozenset[str] = frozenset(),
         semester_id: UUID | None,
         programme_id: UUID | None,
         active: bool | None,

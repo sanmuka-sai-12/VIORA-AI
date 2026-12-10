@@ -181,6 +181,20 @@ def _revoke_role(
     return revoked
 
 
+def _headed_dept_ids(scope: AuthorizedScope, repo: AcademicRepository, tenant_id: UUID) -> set[UUID]:
+    return {
+        d.id
+        for d in repo.list_departments(
+            tenant_id,
+            actor_id=scope.context.actor_id,
+            campus_id=None,
+            active=True,
+            cursor=None,
+            limit=100,
+        ).items
+    }
+
+
 def _create_dept_child(
     scope: AuthorizedScope,
     repo: AcademicRepository,
@@ -212,6 +226,8 @@ def _update_dept_child(
     fields = set(body.model_fields_set)
     _require_fields(fields, ("name", body.name))
     update_dept = "department_id" in fields
+    if update_dept and not _is_admin(scope.context) and body.department_id is None:
+        raise AccessError(403, "forbidden", "Cannot remove department assignment")
     if update_dept and body.department_id is not None:
         _require_active_parent(scope, "department.read", "department", tenant_id, body.department_id, repo.get_department(tenant_id, body.department_id))
     updated = _require_found(
@@ -459,7 +475,16 @@ def list_sections(
     scope: AuthorizedScope, repo: AcademicRepository, tenant_id: UUID, *, semester_id: UUID | None, programme_id: UUID | None, active: bool | None, cursor: UUID | None, limit: int
 ) -> Page[SectionSummary]:
     actor_id = None if _is_admin(scope.context) else scope.context.actor_id
-    return repo.list_sections(tenant_id, actor_id=actor_id, semester_id=semester_id, programme_id=programme_id, active=active, cursor=cursor, limit=limit)
+    return repo.list_sections(
+        tenant_id,
+        actor_id=actor_id,
+        roles=scope.context.roles,
+        semester_id=semester_id,
+        programme_id=programme_id,
+        active=active,
+        cursor=cursor,
+        limit=limit,
+    )
 
 
 def read_section(repo: AcademicRepository, tenant_id: UUID, section_id: UUID) -> SectionSummary:
@@ -470,7 +495,15 @@ def create_section(
     scope: AuthorizedScope, repo: AcademicRepository, tenant_id: UUID, body: SectionCreate
 ) -> SectionSummary:
     _require_parent_if_present(repo.get_semester(tenant_id, body.semester_id), "semester")
-    if body.programme_id is not None:
+    if not _is_admin(scope.context):
+        if body.programme_id is None:
+            raise AccessError(403, "forbidden", "Department head must bind section to a department programme")
+        prog = _require_found(repo.get_programme(tenant_id, body.programme_id), "programme")
+        if not prog.active:
+            raise AccessError(409, "inactive_parent", "Referenced programme is archived")
+        if prog.department_id is None or prog.department_id not in _headed_dept_ids(scope, repo, tenant_id):
+            raise AccessError(403, "forbidden", "Programme is outside your department scope")
+    elif body.programme_id is not None:
         _require_active_parent(scope, "programme.read", "programme", tenant_id, body.programme_id, repo.get_programme(tenant_id, body.programme_id))
     section_id = uuid4()
     created = repo.create_section(tenant_id, section_id, name=body.name, semester_id=body.semester_id, programme_id=body.programme_id)
@@ -487,7 +520,15 @@ def update_section(
     if body.semester_id is not None:
         _require_active_parent(scope, "semester.read", "semester", tenant_id, body.semester_id, repo.get_semester(tenant_id, body.semester_id))
     update_programme = "programme_id" in fields
-    if update_programme and body.programme_id is not None:
+    if not _is_admin(scope.context) and update_programme:
+        if body.programme_id is None:
+            raise AccessError(403, "forbidden", "Cannot remove department programme assignment")
+        prog = _require_found(repo.get_programme(tenant_id, body.programme_id), "programme")
+        if not prog.active:
+            raise AccessError(409, "inactive_parent", "Referenced programme is archived")
+        if prog.department_id is None or prog.department_id not in _headed_dept_ids(scope, repo, tenant_id):
+            raise AccessError(403, "forbidden", "Programme is outside your department scope")
+    elif update_programme and body.programme_id is not None:
         _require_active_parent(scope, "programme.read", "programme", tenant_id, body.programme_id, repo.get_programme(tenant_id, body.programme_id))
     updated = _require_found(
         repo.update_section(tenant_id, section_id, name=body.name, semester_id=body.semester_id, programme_id=body.programme_id, update_programme=update_programme),
@@ -563,8 +604,16 @@ def read_offering(repo: AcademicRepository, tenant_id: UUID, offering_id: UUID) 
 def create_offering(
     scope: AuthorizedScope, repo: AcademicRepository, tenant_id: UUID, body: SubjectOfferingCreate
 ) -> SubjectOfferingSummary:
-    _require_parent_if_present(repo.get_section(tenant_id, body.section_id), "section")
-    _require_active_parent(scope, "subject.read", "subject", tenant_id, body.subject_id, repo.get_subject(tenant_id, body.subject_id))
+    sec = _require_found(repo.get_section(tenant_id, body.section_id), "section")
+    _require_parent_if_present(sec, "section")
+    subj = _require_found(repo.get_subject(tenant_id, body.subject_id), "subject")
+    _require_active_parent(scope, "subject.read", "subject", tenant_id, body.subject_id, subj)
+    if not _is_admin(scope.context):
+        sec_prog = repo.get_programme(tenant_id, sec.programme_id) if sec.programme_id else None
+        sec_dept = sec_prog.department_id if sec_prog and sec_prog.active else None
+        headed = _headed_dept_ids(scope, repo, tenant_id)
+        if sec_dept is None or subj.department_id is None or sec_dept != subj.department_id or sec_dept not in headed:
+            raise AccessError(403, "forbidden", "Cross-department offerings require College Head administration")
     offering_id = uuid4()
     if repo.has_duplicate_offering(tenant_id, section_id=body.section_id, subject_id=body.subject_id, name=body.name):
         raise AccessError(409, "duplicate_record", "A matching academic record already exists")
@@ -583,10 +632,20 @@ def update_offering(
     if body.subject_id is not None:
         _require_active_parent(scope, "subject.read", "subject", tenant_id, body.subject_id, repo.get_subject(tenant_id, body.subject_id))
     current = _require_found(repo.get_offering(tenant_id, offering_id), "offering", "Subject offering")
+    next_sec_id = body.section_id if body.section_id is not None else current.section_id
+    next_sub_id = body.subject_id if body.subject_id is not None else current.subject_id
+    if not _is_admin(scope.context) and (body.section_id is not None or body.subject_id is not None):
+        sec = _require_found(repo.get_section(tenant_id, next_sec_id), "section")
+        subj = _require_found(repo.get_subject(tenant_id, next_sub_id), "subject")
+        sec_prog = repo.get_programme(tenant_id, sec.programme_id) if sec.programme_id else None
+        sec_dept = sec_prog.department_id if sec_prog and sec_prog.active else None
+        headed = _headed_dept_ids(scope, repo, tenant_id)
+        if sec_dept is None or subj.department_id is None or sec_dept != subj.department_id or sec_dept not in headed:
+            raise AccessError(403, "forbidden", "Cross-department offering changes require College Head administration")
     if repo.has_duplicate_offering(
         tenant_id,
-        section_id=body.section_id if body.section_id is not None else current.section_id,
-        subject_id=body.subject_id if body.subject_id is not None else current.subject_id,
+        section_id=next_sec_id,
+        subject_id=next_sub_id,
         name=body.name if body.name is not None else current.name,
         exclude_id=offering_id,
     ):
@@ -678,6 +737,14 @@ def list_offering_enrolments(
 def enrol_student(
     scope: AuthorizedScope, repo: AcademicRepository, identities: IdentityDirectory, tenant_id: UUID, offering_id: UUID, body: AssignmentCreate
 ) -> OfferingAssignmentSummary:
+    if not _is_admin(scope.context):
+        directory = getattr(repo, "session", None)
+        if directory is not None:
+            from .repository import SqlInstitutionDirectory
+
+            inst_dir = SqlInstitutionDirectory(directory, identities)
+            if not inst_dir.department_has_student(tenant_id, scope.context.actor_id, body.user_id):
+                raise AccessError(403, "forbidden", "Student is outside your department scope")
     return _assign_role(scope, identities, tenant_id, "offering", offering_id, body.user_id, InstitutionRole.student, "offering.enrolment.create", repo.enrol_student)
 
 

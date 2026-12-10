@@ -33,9 +33,17 @@ import { ClassroomPage } from "./features/classroom/ClassroomPage";
 import { StudentLearningPage } from "./features/learning/StudentLearningPage";
 import { clearAllLearningSessionHints } from "./features/learning/learningSessionState";
 import { TeacherClassPage } from "./features/teaching/TeacherClassPage";
-import { TeacherDepartmentPage } from "./features/teaching/TeacherDepartmentPage";
+import {
+  DepartmentAcademicStructurePage,
+  DepartmentAnnouncementsPage,
+  DepartmentMaterialsPage,
+  DepartmentOverviewPage,
+  DepartmentPerformancePage,
+  DepartmentSubjectsClassroomsPage,
+} from "./features/teaching/DepartmentWorkspacePages";
 import { TeacherSubjectsPage } from "./features/teaching/TeacherSubjectsPage";
 import {
+  canAccessRoute,
   defaultRouteForRoles,
   deriveRoleFlags,
   resolveRouteForResponsibilities,
@@ -80,6 +88,12 @@ function PortalRouter() {
   const [selectedClassroomId, setSelectedClassroomId] = useState<string | undefined>(
     undefined,
   );
+  const [selectedHodSubjectId, setSelectedHodSubjectId] = useState<string | undefined>(
+    undefined,
+  );
+  const [selectedHodOfferingId, setSelectedHodOfferingId] = useState<string | undefined>(
+    undefined,
+  );
   const [responsibilities, setResponsibilities] = useState<
     AssignedResponsibilitiesFlags | undefined
   >(undefined);
@@ -95,7 +109,8 @@ function PortalRouter() {
     !roleFlags.isDepartmentHead;
   const mayHaveTeachingResponsibilities =
     selectedRoles.includes("class_coordinator") ||
-    selectedRoles.includes("subject_teacher");
+    selectedRoles.includes("subject_teacher") ||
+    selectedRoles.includes("department_head");
 
   useEffect(() => {
     setResponsibilities(undefined);
@@ -119,6 +134,7 @@ function PortalRouter() {
           setResponsibilities({
             hasHomeroom: res.data.homeroom_sections.length > 0,
             hasTeachingSubjects: res.data.teaching_offerings.length > 0,
+            hasHeadedDepartments: (res.data.headed_departments?.length ?? 0) > 0,
           });
         }
       })
@@ -180,12 +196,20 @@ function PortalRouter() {
     responsibilities,
   );
 
+  const routeAllowed = canAccessRoute(
+    effectiveRequestedRoute,
+    selectedRoles,
+    tenant.selectedInstitution !== null,
+    responsibilities,
+  );
+
   const decision = evaluateRouteAccess({
     authStatus: auth.status,
     requestedRoute: effectiveRequestedRoute,
     hasSelectedInstitution: tenant.selectedInstitution !== null,
     tenantStatus: tenant.status,
     defaultRoute,
+    routeAllowed,
   });
 
   useEffect(() => {
@@ -209,6 +233,8 @@ function PortalRouter() {
     setAuthBusy(true);
     setResponsibilities(undefined);
     setSelectedClassroomId(undefined);
+    setSelectedHodSubjectId(undefined);
+    setSelectedHodOfferingId(undefined);
     clearAllLearningSessionHints();
     tenantController.clear();
     await authController.logout();
@@ -266,6 +292,8 @@ function PortalRouter() {
     const inst = tenant.institutions.find((item) => item.tenant_id === tenantId);
     setResponsibilities(undefined);
     setSelectedClassroomId(undefined);
+    setSelectedHodSubjectId(undefined);
+    setSelectedHodOfferingId(undefined);
     if (tenantController.selectInstitution(tenantId)) {
       navigate(defaultRouteForRoles(inst?.roles ?? [], true));
     }
@@ -339,6 +367,16 @@ function PortalRouter() {
         />
       );
     }
+    const openHodSubject = (subjectId: string) => {
+      setSelectedHodSubjectId(subjectId);
+      setSelectedHodOfferingId(undefined);
+      navigate("hod-subjects");
+    };
+    const openHodClassroom = (offeringId: string) => {
+      setSelectedHodOfferingId(offeringId);
+      navigate("hod-subjects");
+    };
+
     if (activeRoute === "teacher-class") {
       return <TeacherClassPage />;
     }
@@ -346,7 +384,45 @@ function PortalRouter() {
       return <TeacherSubjectsPage />;
     }
     if (activeRoute === "teacher-department") {
-      return <TeacherDepartmentPage />;
+      return (
+        <DepartmentOverviewPage
+          onNavigate={navigate}
+          onOpenSubject={openHodSubject}
+          onOpenClassroom={openHodClassroom}
+        />
+      );
+    }
+    if (activeRoute === "hod-faculty") {
+      return <CollegeFacultyPage />;
+    }
+    if (activeRoute === "hod-students") {
+      return <CollegeStudentsPage />;
+    }
+    if (activeRoute === "hod-academics") {
+      return (
+        <DepartmentAcademicStructurePage
+          onOpenSubject={openHodSubject}
+          onOpenClassroom={openHodClassroom}
+        />
+      );
+    }
+    if (activeRoute === "hod-subjects") {
+      return (
+        <DepartmentSubjectsClassroomsPage
+          initialSubjectId={selectedHodSubjectId}
+          initialOfferingId={selectedHodOfferingId}
+          onClearInitialSelection={() => setSelectedHodOfferingId(undefined)}
+        />
+      );
+    }
+    if (activeRoute === "hod-performance") {
+      return <DepartmentPerformancePage onOpenClassroom={openHodClassroom} />;
+    }
+    if (activeRoute === "hod-materials") {
+      return <DepartmentMaterialsPage onOpenClassroom={openHodClassroom} />;
+    }
+    if (activeRoute === "hod-announcements") {
+      return <DepartmentAnnouncementsPage onOpenClassroom={openHodClassroom} />;
     }
     if (activeRoute === "head-students") {
       return <CollegeStudentsPage />;

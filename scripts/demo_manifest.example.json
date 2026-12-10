@@ -1,0 +1,66 @@
+{
+  "institution": {
+    "name": "Example Institute of Technology"
+  },
+  "campus_name": "Main Campus",
+  "owner": {
+    "display_name": "College Head",
+    "email": "head@example-demo.viora.local"
+  },
+  "departments": [
+    {
+      "name": "Computer Science",
+      "hod": {
+        "display_name": "Department Head",
+        "email": "hod.cs@example-demo.viora.local"
+      }
+    }
+  ],
+  "programmes": [
+    {
+      "name": "B.Tech",
+      "department": "Computer Science"
+    }
+  ],
+  "academic_years": [
+    {
+      "name": "2026-2027",
+      "semesters": [
+        {
+          "name": "Second Year - Semester III",
+          "programme": "B.Tech",
+          "sections": ["A", "B"]
+        }
+      ]
+    }
+  ],
+  "subjects": [
+    {
+      "name": "Algorithms",
+      "department": "Computer Science",
+      "offerings": [
+        {
+          "academic_year": "2026-2027",
+          "semester": "Second Year - Semester III",
+          "programme": "B.Tech",
+          "sections": ["A", "B"]
+        }
+      ]
+    },
+    {
+      "name": "Legacy Foundations",
+      "department": "Computer Science",
+      "offerings": []
+    }
+  ],
+  "faculty": [
+    {
+      "display_name": "Sample Lecturer",
+      "email": "lecturer.sample@example-demo.viora.local",
+      "role": "subject_teacher",
+      "department": "Computer Science",
+      "section_offerings": []
+    }
+  ],
+  "students": []
+}

@@ -280,6 +280,10 @@ def build_protected_router(
             actor_access = offering_actor_access(
                 scope.session, tenant_id, scope.context.actor_id, offering_id
             )
+            is_supervised_hod = (
+                "department_head" in scope.context.roles
+                and not actor_access.is_assigned_teacher
+            )
             policy_cfg = repo.get_offering_policy(tenant_id, offering_id)
             return repo.list_offering_sources(
                 tenant_id,
@@ -287,6 +291,7 @@ def build_protected_router(
                 actor_id=scope.context.actor_id,
                 is_assigned_teacher=actor_access.is_assigned_teacher,
                 is_enrolled_student=actor_access.is_enrolled_student,
+                is_supervised_hod=is_supervised_hod,
                 teachers_can_view_student_submissions=policy_cfg.teachers_can_view_student_submissions,
                 origin_kind=origin_kind,
                 lifecycle_state=lifecycle_state,

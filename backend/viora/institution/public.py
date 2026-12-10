@@ -10,7 +10,7 @@ from ..identity.public import (
     InstitutionStatusReader,
     user_display_names,
 )
-from ..security import TransactionalAccess
+from ..security import AccessError, TransactionalAccess
 from .discovery import discover_institutions
 from .ports import InstitutionDirectory
 from .router import build_router
@@ -264,6 +264,109 @@ def institution_offerings_metadata(
         .order_by(Section.name.asc(), Subject.name.asc())
     ).all()
     return [(r[0], str(r[1]), str(r[2]), str(r[3]), r[4]) for r in rows]
+
+
+def department_offerings_metadata(
+    session: Session,
+    tenant_id: UUID,
+    actor_id: UUID,
+    roles: frozenset[str],
+    *,
+    department_id: UUID | None = None,
+) -> list[tuple[UUID, str, str, str, UUID]]:
+    """Return [(offering_id, offering_name, subject_name, section_name, section_id)] scoped to active department(s)."""
+    from ..identity.public import identity_directory
+    from ..security import AccessError
+    from .repository import SqlAcademicRepository, SqlInstitutionDirectory
+
+    repo = SqlAcademicRepository(session)
+    if roles & {"institution_owner", "institution_admin"}:
+        dept_ids = repo._scoped_department_ids(
+            tenant_id, actor_id=None, department_id=department_id
+        )
+    else:
+        directory = SqlInstitutionDirectory(
+            session, identity_directory(session, institution_status(session))
+        )
+        headed = list(directory.headed_department_ids(tenant_id, actor_id))
+        if department_id is not None:
+            if department_id not in headed:
+                raise AccessError(403, "forbidden", "Department is outside your scope")
+            dept_ids = [department_id]
+        else:
+            dept_ids = headed
+    rows = repo._department_offering_rows(tenant_id, dept_ids)
+    return [
+        (r.offering_id, r.offering_name, r.subject_name, r.section_name, r.section_id)
+        for r in rows
+    ]
+
+
+def bind_member_department(
+    session: Session,
+    tenant_id: UUID,
+    user_id: UUID,
+    role: str,
+    department_id: UUID,
+) -> None:
+    """Persist initial department binding for a newly onboarded student or ordinary faculty member."""
+    from datetime import UTC, datetime
+
+    from .models import Department, FacultyProfile, StudentProfile
+
+    dept_active = session.scalar(
+        select(Department.active).where(
+            Department.tenant_id == tenant_id, Department.id == department_id
+        )
+    )
+    if dept_active is None:
+        raise AccessError(404, "department_missing", "Department unavailable")
+    if not dept_active:
+        raise AccessError(409, "inactive_parent", "Referenced department is archived")
+    now = datetime.now(UTC)
+    if role == "student":
+        profile = session.scalar(
+            select(StudentProfile)
+            .where(
+                StudentProfile.tenant_id == tenant_id,
+                StudentProfile.user_id == user_id,
+            )
+            .with_for_update()
+        )
+        if profile is None:
+            session.add(
+                StudentProfile(
+                    tenant_id=tenant_id,
+                    user_id=user_id,
+                    department_id=department_id,
+                    updated_at=now,
+                )
+            )
+        elif profile.department_id is None:
+            profile.department_id = department_id
+            profile.updated_at = now
+    elif role in {"subject_teacher", "class_coordinator", "department_head"}:
+        f_profile = session.scalar(
+            select(FacultyProfile)
+            .where(
+                FacultyProfile.tenant_id == tenant_id,
+                FacultyProfile.user_id == user_id,
+            )
+            .with_for_update()
+        )
+        if f_profile is None:
+            session.add(
+                FacultyProfile(
+                    tenant_id=tenant_id,
+                    user_id=user_id,
+                    department_id=department_id,
+                    updated_at=now,
+                )
+            )
+        elif f_profile.department_id is None:
+            f_profile.department_id = department_id
+            f_profile.updated_at = now
+    session.flush()
 
 
 def register_models() -> None:

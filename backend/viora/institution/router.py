@@ -30,8 +30,11 @@ from .schemas import (
     ClassroomAnnouncementCreate,
     ClassroomAnnouncementSummary,
     ClassroomAnnouncementUpdate,
+    DepartmentAnnouncementSummary,
     DepartmentCreate,
     DepartmentHeadSummary,
+    DepartmentMaterialSummary,
+    DepartmentOverviewSummary,
     DepartmentSummary,
     DepartmentUpdate,
     FacultyProfileSummary,
@@ -409,8 +412,10 @@ def build_router(access: TransactionalAccess) -> APIRouter:
             bearer,
             "student.directory.list",
             _inst_ref(tenant_id),
-            lambda _s, r: r.list_student_profiles(
+            lambda s, r: r.list_student_profiles(
                 tenant_id,
+                actor_id=None if service._is_admin(s.context) else s.context.actor_id,
+                roles=s.context.roles,
                 q=q,
                 department_id=department_id,
                 section_id=section_id,
@@ -444,6 +449,27 @@ def build_router(access: TransactionalAccess) -> APIRouter:
         bearer: Annotated[HTTPAuthorizationCredentials | None, bearer_dep],
     ) -> StudentProfileSummary:
         def _update(s: AuthorizedScope, r: SqlAcademicRepository) -> StudentProfileSummary:
+            if not service._is_admin(s.context):
+                headed = {
+                    d.id
+                    for d in r.list_departments(
+                        tenant_id,
+                        actor_id=s.context.actor_id,
+                        campus_id=None,
+                        active=True,
+                        cursor=None,
+                        limit=100,
+                    ).items
+                }
+                if "department_id" in body.model_fields_set and (
+                    body.department_id is None or body.department_id not in headed
+                ):
+                    raise AccessError(403, "forbidden", "Department is outside your scope")
+                if "section_id" in body.model_fields_set and body.section_id is not None:
+                    sec = r.get_section(tenant_id, body.section_id)
+                    prog = r.get_programme(tenant_id, sec.programme_id) if sec and sec.programme_id else None
+                    if not sec or not sec.active or not prog or not prog.active or prog.department_id not in headed:
+                        raise AccessError(403, "forbidden", "Section is outside your department scope")
             updated = r.update_student_profile(tenant_id, user_id, body)
             if updated is None:
                 raise AccessError(404, "profile_missing", "Student profile unavailable")
@@ -468,8 +494,10 @@ def build_router(access: TransactionalAccess) -> APIRouter:
             bearer,
             "faculty.directory.list",
             _inst_ref(tenant_id),
-            lambda _s, r: r.list_faculty_profiles(
+            lambda s, r: r.list_faculty_profiles(
                 tenant_id,
+                actor_id=None if service._is_admin(s.context) else s.context.actor_id,
+                roles=s.context.roles,
                 q=q,
                 department_id=department_id,
                 role=role,
@@ -501,6 +529,20 @@ def build_router(access: TransactionalAccess) -> APIRouter:
         bearer: Annotated[HTTPAuthorizationCredentials | None, bearer_dep],
     ) -> FacultyProfileSummary:
         def _update(s: AuthorizedScope, r: SqlAcademicRepository) -> FacultyProfileSummary:
+            if not service._is_admin(s.context) and "department_id" in body.model_fields_set:
+                headed = {
+                    d.id
+                    for d in r.list_departments(
+                        tenant_id,
+                        actor_id=s.context.actor_id,
+                        campus_id=None,
+                        active=True,
+                        cursor=None,
+                        limit=100,
+                    ).items
+                }
+                if body.department_id is None or body.department_id not in headed:
+                    raise AccessError(403, "forbidden", "Department is outside your scope")
             updated = r.update_faculty_profile(tenant_id, user_id, body)
             if updated is None:
                 raise AccessError(404, "profile_missing", "Faculty profile unavailable")
@@ -696,5 +738,85 @@ def build_router(access: TransactionalAccess) -> APIRouter:
             _delete,
         )
         return Response(status_code=204)
+
+    # --- Department Overview, Materials & Announcements ---
+    @router.get(
+        "/tenants/{tenant_id}/department-overview",
+        tags=["departments"],
+        operation_id="readDepartmentOverview",
+    )
+    def get_department_overview(
+        tenant_id: UUID,
+        bearer: Annotated[HTTPAuthorizationCredentials | None, bearer_dep],
+        department_id: UUID | None = None,
+    ) -> DepartmentOverviewSummary:
+        return _run_read(
+            access,
+            bearer,
+            "department.list",
+            _inst_ref(tenant_id),
+            lambda s, r: r.get_department_overview(
+                tenant_id,
+                actor_id=None if service._is_admin(s.context) else s.context.actor_id,
+                roles=s.context.roles,
+                department_id=department_id,
+            ),
+        )
+
+    @router.get(
+        "/tenants/{tenant_id}/department-materials",
+        tags=["departments"],
+        operation_id="listDepartmentMaterials",
+    )
+    def get_department_materials(
+        tenant_id: UUID,
+        bearer: Annotated[HTTPAuthorizationCredentials | None, bearer_dep],
+        department_id: UUID | None = None,
+        offering_id: UUID | None = None,
+        subject_id: UUID | None = None,
+        limit: int = Query(default=100, ge=1, le=200),
+    ) -> Page[DepartmentMaterialSummary]:
+        return _run_read(
+            access,
+            bearer,
+            "department.list",
+            _inst_ref(tenant_id),
+            lambda s, r: r.list_department_materials(
+                tenant_id,
+                actor_id=None if service._is_admin(s.context) else s.context.actor_id,
+                department_id=department_id,
+                offering_id=offering_id,
+                subject_id=subject_id,
+                limit=limit,
+            ),
+        )
+
+    @router.get(
+        "/tenants/{tenant_id}/department-announcements",
+        tags=["departments"],
+        operation_id="listDepartmentAnnouncements",
+    )
+    def get_department_announcements(
+        tenant_id: UUID,
+        bearer: Annotated[HTTPAuthorizationCredentials | None, bearer_dep],
+        department_id: UUID | None = None,
+        offering_id: UUID | None = None,
+        subject_id: UUID | None = None,
+        limit: int = Query(default=100, ge=1, le=200),
+    ) -> Page[DepartmentAnnouncementSummary]:
+        return _run_read(
+            access,
+            bearer,
+            "department.list",
+            _inst_ref(tenant_id),
+            lambda s, r: r.list_department_announcements(
+                tenant_id,
+                actor_id=None if service._is_admin(s.context) else s.context.actor_id,
+                department_id=department_id,
+                offering_id=offering_id,
+                subject_id=subject_id,
+                limit=limit,
+            ),
+        )
 
     return router

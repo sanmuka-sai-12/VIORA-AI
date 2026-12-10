@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any, TypeVar
 from uuid import UUID, uuid4
@@ -11,6 +12,7 @@ from ..identity.public import (
     InstitutionRole,
     MembershipStatus,
     get_tenant_member,
+    identity_directory,
     list_tenant_members,
     update_user_display_name,
     user_display_names,
@@ -46,7 +48,11 @@ from .schemas import (
     ClassroomAnnouncementCreate,
     ClassroomAnnouncementSummary,
     ClassroomAnnouncementUpdate,
+    DepartmentAnnouncementSummary,
     DepartmentHeadSummary,
+    DepartmentMaterialSummary,
+    DepartmentOverviewSummary,
+    DepartmentSubjectOverview,
     DepartmentSummary,
     FacultyProfileSummary,
     FacultyProfileUpdate,
@@ -521,6 +527,660 @@ class SqlInstitutionDirectory:
             is not None
         )
 
+    def headed_department_ids(self, tenant_id: UUID, user_id: UUID) -> tuple[UUID, ...]:
+        if not self._eligible(tenant_id, user_id, InstitutionRole.department_head):
+            return ()
+        rows = self.session.scalars(
+            select(DepartmentHead.department_id)
+            .join(
+                Department,
+                and_(
+                    Department.tenant_id == DepartmentHead.tenant_id,
+                    Department.id == DepartmentHead.department_id,
+                ),
+            )
+            .join(Institution, Institution.tenant_id == DepartmentHead.tenant_id)
+            .where(
+                DepartmentHead.tenant_id == tenant_id,
+                DepartmentHead.user_id == user_id,
+                DepartmentHead.active.is_(True),
+                Department.active.is_(True),
+                Institution.active.is_(True),
+            )
+            .order_by(DepartmentHead.department_id)
+        ).all()
+        return tuple(rows)
+
+    def coordinated_section_ids(
+        self, tenant_id: UUID, user_id: UUID
+    ) -> tuple[UUID, ...]:
+        if not self._eligible(tenant_id, user_id, InstitutionRole.class_coordinator):
+            return ()
+        rows = self.session.scalars(
+            _active_section_chain(
+                select(ClassCoordinator.section_id)
+                .join(
+                    Section,
+                    and_(
+                        Section.tenant_id == ClassCoordinator.tenant_id,
+                        Section.id == ClassCoordinator.section_id,
+                    ),
+                )
+                .join(Institution, Institution.tenant_id == ClassCoordinator.tenant_id)
+            )
+            .where(
+                ClassCoordinator.tenant_id == tenant_id,
+                ClassCoordinator.user_id == user_id,
+                ClassCoordinator.active.is_(True),
+                Institution.active.is_(True),
+            )
+            .order_by(ClassCoordinator.section_id)
+        ).all()
+        return tuple(rows)
+
+    def taught_offering_ids(self, tenant_id: UUID, user_id: UUID) -> tuple[UUID, ...]:
+        if not self._eligible(tenant_id, user_id, InstitutionRole.subject_teacher):
+            return ()
+        rows = self.session.scalars(
+            _active_section_chain(
+                select(TeacherAssignment.offering_id)
+                .join(
+                    SubjectOffering,
+                    and_(
+                        SubjectOffering.tenant_id == TeacherAssignment.tenant_id,
+                        SubjectOffering.id == TeacherAssignment.offering_id,
+                    ),
+                )
+                .join(
+                    Subject,
+                    and_(
+                        Subject.tenant_id == SubjectOffering.tenant_id,
+                        Subject.id == SubjectOffering.subject_id,
+                    ),
+                )
+                .join(
+                    Section,
+                    and_(
+                        Section.tenant_id == SubjectOffering.tenant_id,
+                        Section.id == SubjectOffering.section_id,
+                    ),
+                )
+                .join(Institution, Institution.tenant_id == TeacherAssignment.tenant_id)
+            )
+            .where(
+                TeacherAssignment.tenant_id == tenant_id,
+                TeacherAssignment.user_id == user_id,
+                TeacherAssignment.active.is_(True),
+                SubjectOffering.active.is_(True),
+                Subject.active.is_(True),
+                Institution.active.is_(True),
+            )
+            .order_by(TeacherAssignment.offering_id)
+        ).all()
+        return tuple(rows)
+
+    def section_department(self, tenant_id: UUID, section_id: UUID) -> UUID | None:
+        return self.session.scalar(
+            select(Programme.department_id)
+            .select_from(Section)
+            .join(
+                Semester,
+                and_(
+                    Semester.tenant_id == Section.tenant_id,
+                    Semester.id == Section.semester_id,
+                ),
+            )
+            .join(
+                AcademicYear,
+                and_(
+                    AcademicYear.tenant_id == Semester.tenant_id,
+                    AcademicYear.id == Semester.academic_year_id,
+                ),
+            )
+            .join(
+                Programme,
+                and_(
+                    Programme.tenant_id == Section.tenant_id,
+                    Programme.id == Section.programme_id,
+                ),
+            )
+            .join(Institution, Institution.tenant_id == Section.tenant_id)
+            .join(
+                Department,
+                and_(
+                    Department.tenant_id == Programme.tenant_id,
+                    Department.id == Programme.department_id,
+                ),
+            )
+            .where(
+                Section.tenant_id == tenant_id,
+                Section.id == section_id,
+                Semester.active.is_(True),
+                AcademicYear.active.is_(True),
+                Programme.active.is_(True),
+                Institution.active.is_(True),
+                Department.active.is_(True),
+            )
+            .limit(1)
+        )
+
+    def offering_departments(
+        self, tenant_id: UUID, offering_id: UUID
+    ) -> tuple[UUID | None, UUID | None]:
+        row = self.session.execute(
+            _active_section_chain(
+                select(Subject.department_id, Programme.department_id)
+                .select_from(SubjectOffering)
+                .join(
+                    Subject,
+                    and_(
+                        Subject.tenant_id == SubjectOffering.tenant_id,
+                        Subject.id == SubjectOffering.subject_id,
+                    ),
+                )
+                .join(
+                    Section,
+                    and_(
+                        Section.tenant_id == SubjectOffering.tenant_id,
+                        Section.id == SubjectOffering.section_id,
+                    ),
+                )
+                .join(Institution, Institution.tenant_id == SubjectOffering.tenant_id)
+            )
+            .where(
+                SubjectOffering.tenant_id == tenant_id,
+                SubjectOffering.id == offering_id,
+                SubjectOffering.active.is_(True),
+                Subject.active.is_(True),
+                Institution.active.is_(True),
+            )
+            .limit(1)
+        ).one_or_none()
+        if row is None:
+            return None, None
+        return row[0], row[1]
+
+    def _hod_visible_student_ids(
+        self,
+        tenant_id: UUID,
+        headed_depts: tuple[UUID, ...],
+        *,
+        candidate_user_id: UUID | None = None,
+        primary_only: bool = False,
+    ) -> set[UUID]:
+        if not headed_depts:
+            return set()
+        visible: set[UUID] = set()
+
+        stmt_profile = (
+            select(StudentProfile.user_id)
+            .join(
+                Department,
+                and_(
+                    Department.tenant_id == StudentProfile.tenant_id,
+                    Department.id == StudentProfile.department_id,
+                ),
+            )
+            .where(
+                StudentProfile.tenant_id == tenant_id,
+                StudentProfile.department_id.in_(headed_depts),
+                Department.active.is_(True),
+            )
+        )
+        if candidate_user_id is not None:
+            stmt_profile = stmt_profile.where(StudentProfile.user_id == candidate_user_id)
+        visible.update(self.session.scalars(stmt_profile).all())
+        if primary_only:
+            return visible
+
+        stmt_section = (
+            _active_section_chain(
+                select(StudentProfile.user_id).join(
+                    Section,
+                    and_(
+                        Section.tenant_id == StudentProfile.tenant_id,
+                        Section.id == StudentProfile.section_id,
+                    ),
+                )
+            )
+            .join(
+                Department,
+                and_(
+                    Department.tenant_id == Programme.tenant_id,
+                    Department.id == Programme.department_id,
+                ),
+            )
+            .where(
+                StudentProfile.tenant_id == tenant_id,
+                Programme.department_id.in_(headed_depts),
+                Department.active.is_(True),
+            )
+        )
+        if candidate_user_id is not None:
+            stmt_section = stmt_section.where(StudentProfile.user_id == candidate_user_id)
+        visible.update(self.session.scalars(stmt_section).all())
+
+        stmt_enrol = (
+            _active_section_chain(
+                select(StudentEnrolment.user_id)
+                .join(
+                    SubjectOffering,
+                    and_(
+                        SubjectOffering.tenant_id == StudentEnrolment.tenant_id,
+                        SubjectOffering.id == StudentEnrolment.offering_id,
+                    ),
+                )
+                .join(
+                    Subject,
+                    and_(
+                        Subject.tenant_id == SubjectOffering.tenant_id,
+                        Subject.id == SubjectOffering.subject_id,
+                    ),
+                )
+                .join(
+                    Section,
+                    and_(
+                        Section.tenant_id == SubjectOffering.tenant_id,
+                        Section.id == SubjectOffering.section_id,
+                    ),
+                )
+            )
+            .where(
+                StudentEnrolment.tenant_id == tenant_id,
+                StudentEnrolment.active.is_(True),
+                SubjectOffering.active.is_(True),
+                Subject.active.is_(True),
+                Subject.department_id.in_(headed_depts),
+                Programme.department_id.in_(headed_depts),
+            )
+        )
+        if candidate_user_id is not None:
+            stmt_enrol = stmt_enrol.where(StudentEnrolment.user_id == candidate_user_id)
+        visible.update(self.session.scalars(stmt_enrol).all())
+        return visible
+
+    def department_has_student(
+        self, tenant_id: UUID, hod_user_id: UUID, student_user_id: UUID
+    ) -> bool:
+        headed = self.headed_department_ids(tenant_id, hod_user_id)
+        if not headed:
+            return False
+        member = get_tenant_member(self.session, tenant_id, student_user_id)
+        if member is None or InstitutionRole.student not in member.roles:
+            return False
+        if member.status == MembershipStatus.active:
+            return bool(
+                self._hod_visible_student_ids(
+                    tenant_id, headed, candidate_user_id=student_user_id
+                )
+            )
+        if member.status == MembershipStatus.invited and member.account_status.value != "disabled":
+            return bool(
+                self._hod_visible_student_ids(
+                    tenant_id,
+                    headed,
+                    candidate_user_id=student_user_id,
+                    primary_only=True,
+                )
+            )
+        return False
+
+    def department_has_primary_student(
+        self, tenant_id: UUID, hod_user_id: UUID, student_user_id: UUID
+    ) -> bool:
+        headed = self.headed_department_ids(tenant_id, hod_user_id)
+        if not headed:
+            return False
+        member = get_tenant_member(self.session, tenant_id, student_user_id)
+        if member is None or InstitutionRole.student not in member.roles:
+            return False
+        if member.status not in {MembershipStatus.active, MembershipStatus.invited}:
+            return False
+        if member.account_status.value == "disabled":
+            return False
+        return bool(
+            self._hod_visible_student_ids(
+                tenant_id,
+                headed,
+                candidate_user_id=student_user_id,
+                primary_only=True,
+            )
+        )
+
+    def department_has_primary_faculty(
+        self, tenant_id: UUID, hod_user_id: UUID, faculty_user_id: UUID
+    ) -> bool:
+        headed = self.headed_department_ids(tenant_id, hod_user_id)
+        if not headed:
+            return False
+        member = get_tenant_member(self.session, tenant_id, faculty_user_id)
+        if member is None or member.account_status.value == "disabled":
+            return False
+        if member.status not in {MembershipStatus.active, MembershipStatus.invited}:
+            return False
+        if any(
+            r in {InstitutionRole.institution_owner, InstitutionRole.institution_admin}
+            for r in member.roles
+        ):
+            return False
+        faculty_roles = {
+            InstitutionRole.department_head,
+            InstitutionRole.class_coordinator,
+            InstitutionRole.subject_teacher,
+        }
+        if not any(r in faculty_roles for r in member.roles):
+            return False
+        return (
+            self.session.scalar(
+                select(FacultyProfile.user_id)
+                .join(
+                    Department,
+                    and_(
+                        Department.tenant_id == FacultyProfile.tenant_id,
+                        Department.id == FacultyProfile.department_id,
+                    ),
+                )
+                .where(
+                    FacultyProfile.tenant_id == tenant_id,
+                    FacultyProfile.user_id == faculty_user_id,
+                    FacultyProfile.department_id.in_(headed),
+                    Department.active.is_(True),
+                )
+                .limit(1)
+            )
+            is not None
+        )
+
+    def department_has_offering(
+        self,
+        tenant_id: UUID,
+        hod_user_id: UUID,
+        offering_id: UUID,
+        *,
+        require_active: bool = True,
+        same_department: bool = False,
+    ) -> bool:
+        headed = self.headed_department_ids(tenant_id, hod_user_id)
+        if not headed:
+            return False
+        stmt = (
+            _active_section_chain(
+                select(Subject.department_id, Programme.department_id)
+                .select_from(SubjectOffering)
+                .join(
+                    Subject,
+                    and_(
+                        Subject.tenant_id == SubjectOffering.tenant_id,
+                        Subject.id == SubjectOffering.subject_id,
+                    ),
+                )
+                .join(
+                    Section,
+                    and_(
+                        Section.tenant_id == SubjectOffering.tenant_id,
+                        Section.id == SubjectOffering.section_id,
+                    ),
+                )
+                .join(Institution, Institution.tenant_id == SubjectOffering.tenant_id)
+            )
+            .where(
+                SubjectOffering.tenant_id == tenant_id,
+                SubjectOffering.id == offering_id,
+                Subject.active.is_(True),
+                Institution.active.is_(True),
+            )
+        )
+        if require_active:
+            stmt = stmt.where(SubjectOffering.active.is_(True))
+        row = self.session.execute(stmt.limit(1)).one_or_none()
+        if row is None:
+            return False
+        sub_dept, sec_dept = row[0], row[1]
+        if sub_dept is None or sec_dept is None:
+            return False
+        if sub_dept not in headed or sec_dept not in headed:
+            return False
+        return (sub_dept == sec_dept) if same_department else True
+
+    def visible_student_ids(
+        self, tenant_id: UUID, actor_id: UUID, roles: frozenset[str]
+    ) -> set[UUID]:
+        visible: set[UUID] = set()
+        if "department_head" in roles:
+            visible.update(
+                self._hod_visible_student_ids(
+                    tenant_id, self.headed_department_ids(tenant_id, actor_id)
+                )
+            )
+        if "class_coordinator" in roles:
+            coord_secs = self.coordinated_section_ids(tenant_id, actor_id)
+            if coord_secs:
+                visible.update(
+                    self.session.scalars(
+                        select(StudentProfile.user_id).where(
+                            StudentProfile.tenant_id == tenant_id,
+                            StudentProfile.section_id.in_(coord_secs),
+                        )
+                    ).all()
+                )
+        if "subject_teacher" in roles:
+            taught_offs = self.taught_offering_ids(tenant_id, actor_id)
+            if taught_offs:
+                visible.update(
+                    self.session.scalars(
+                        select(StudentEnrolment.user_id).where(
+                            StudentEnrolment.tenant_id == tenant_id,
+                            StudentEnrolment.offering_id.in_(taught_offs),
+                            StudentEnrolment.active.is_(True),
+                        )
+                    ).all()
+                )
+        return visible
+
+    def visible_faculty_ids(
+        self, tenant_id: UUID, actor_id: UUID, roles: frozenset[str]
+    ) -> set[UUID]:
+        visible: set[UUID] = set()
+        if any(
+            r in roles and self._eligible(tenant_id, actor_id, InstitutionRole(r))
+            for r in ("department_head", "class_coordinator", "subject_teacher")
+        ):
+            visible.add(actor_id)
+
+        if "department_head" in roles:
+            headed = self.headed_department_ids(tenant_id, actor_id)
+            if headed:
+                visible.update(
+                    self.session.scalars(
+                        select(FacultyProfile.user_id)
+                        .join(
+                            Department,
+                            and_(
+                                Department.tenant_id == FacultyProfile.tenant_id,
+                                Department.id == FacultyProfile.department_id,
+                            ),
+                        )
+                        .where(
+                            FacultyProfile.tenant_id == tenant_id,
+                            FacultyProfile.department_id.in_(headed),
+                            Department.active.is_(True),
+                        )
+                    ).all()
+                )
+                visible.update(
+                    self.session.scalars(
+                        select(DepartmentHead.user_id).where(
+                            DepartmentHead.tenant_id == tenant_id,
+                            DepartmentHead.department_id.in_(headed),
+                            DepartmentHead.active.is_(True),
+                        )
+                    ).all()
+                )
+                visible.update(
+                    self.session.scalars(
+                        _active_section_chain(
+                            select(ClassCoordinator.user_id).join(
+                                Section,
+                                and_(
+                                    Section.tenant_id == ClassCoordinator.tenant_id,
+                                    Section.id == ClassCoordinator.section_id,
+                                ),
+                            )
+                        )
+                        .join(
+                            Department,
+                            and_(
+                                Department.tenant_id == Programme.tenant_id,
+                                Department.id == Programme.department_id,
+                            ),
+                        )
+                        .where(
+                            ClassCoordinator.tenant_id == tenant_id,
+                            ClassCoordinator.active.is_(True),
+                            Programme.department_id.in_(headed),
+                            Department.active.is_(True),
+                        )
+                    ).all()
+                )
+                visible.update(
+                    self.session.scalars(
+                        _active_section_chain(
+                            select(TeacherAssignment.user_id)
+                            .join(
+                                SubjectOffering,
+                                and_(
+                                    SubjectOffering.tenant_id
+                                    == TeacherAssignment.tenant_id,
+                                    SubjectOffering.id == TeacherAssignment.offering_id,
+                                ),
+                            )
+                            .join(
+                                Subject,
+                                and_(
+                                    Subject.tenant_id == SubjectOffering.tenant_id,
+                                    Subject.id == SubjectOffering.subject_id,
+                                ),
+                            )
+                            .join(
+                                Section,
+                                and_(
+                                    Section.tenant_id == SubjectOffering.tenant_id,
+                                    Section.id == SubjectOffering.section_id,
+                                ),
+                            )
+                        ).where(
+                            TeacherAssignment.tenant_id == tenant_id,
+                            TeacherAssignment.active.is_(True),
+                            SubjectOffering.active.is_(True),
+                            Subject.active.is_(True),
+                            Subject.department_id.in_(headed),
+                            Programme.department_id.in_(headed),
+                        )
+                    ).all()
+                )
+
+        if "class_coordinator" in roles:
+            coord_secs = self.coordinated_section_ids(tenant_id, actor_id)
+            if coord_secs:
+                visible.update(
+                    self.session.scalars(
+                        select(ClassCoordinator.user_id).where(
+                            ClassCoordinator.tenant_id == tenant_id,
+                            ClassCoordinator.section_id.in_(coord_secs),
+                            ClassCoordinator.active.is_(True),
+                        )
+                    ).all()
+                )
+                visible.update(
+                    self.session.scalars(
+                        select(TeacherAssignment.user_id)
+                        .join(
+                            SubjectOffering,
+                            and_(
+                                SubjectOffering.tenant_id == TeacherAssignment.tenant_id,
+                                SubjectOffering.id == TeacherAssignment.offering_id,
+                            ),
+                        )
+                        .join(
+                            Subject,
+                            and_(
+                                Subject.tenant_id == SubjectOffering.tenant_id,
+                                Subject.id == SubjectOffering.subject_id,
+                            ),
+                        )
+                        .where(
+                            TeacherAssignment.tenant_id == tenant_id,
+                            TeacherAssignment.active.is_(True),
+                            SubjectOffering.active.is_(True),
+                            Subject.active.is_(True),
+                            SubjectOffering.section_id.in_(coord_secs),
+                        )
+                    ).all()
+                )
+
+        if "subject_teacher" in roles:
+            taught_offs = self.taught_offering_ids(tenant_id, actor_id)
+            if taught_offs:
+                visible.update(
+                    self.session.scalars(
+                        select(TeacherAssignment.user_id).where(
+                            TeacherAssignment.tenant_id == tenant_id,
+                            TeacherAssignment.offering_id.in_(taught_offs),
+                            TeacherAssignment.active.is_(True),
+                        )
+                    ).all()
+                )
+                visible.update(
+                    self.session.scalars(
+                        select(ClassCoordinator.user_id)
+                        .join(
+                            SubjectOffering,
+                            and_(
+                                SubjectOffering.tenant_id == ClassCoordinator.tenant_id,
+                                SubjectOffering.section_id == ClassCoordinator.section_id,
+                            ),
+                        )
+                        .where(
+                            ClassCoordinator.tenant_id == tenant_id,
+                            ClassCoordinator.active.is_(True),
+                            SubjectOffering.id.in_(taught_offs),
+                            SubjectOffering.active.is_(True),
+                        )
+                    ).all()
+                )
+        return visible
+
+    def can_view_faculty(
+        self,
+        tenant_id: UUID,
+        actor_user_id: UUID,
+        faculty_user_id: UUID,
+        roles: frozenset[str],
+    ) -> bool:
+        faculty_roles = frozenset(
+            {
+                InstitutionRole.department_head,
+                InstitutionRole.class_coordinator,
+                InstitutionRole.subject_teacher,
+            }
+        )
+        member = get_tenant_member(self.session, tenant_id, faculty_user_id)
+        if member is None or not any(r in faculty_roles for r in member.roles):
+            return False
+        if member.status == MembershipStatus.active and member.account_status.value == "active":
+            return faculty_user_id in self.visible_faculty_ids(
+                tenant_id, actor_user_id, roles
+            )
+        if (
+            "department_head" in roles
+            and member.status == MembershipStatus.invited
+            and member.account_status.value != "disabled"
+        ):
+            return self.department_has_primary_faculty(
+                tenant_id, actor_user_id, faculty_user_id
+            )
+        return False
+
 
 def _dto(cls: type[T], row: Any) -> T:
     return cls.model_validate(row, from_attributes=True)
@@ -576,6 +1236,25 @@ class SqlAcademicRepository:
         *,
         cursor_col: Any | None = None,
     ) -> Page[T]:
+        return self._paginate_mapped(
+            stmt,
+            model,
+            lambda page_rows: tuple(_dto(dto_cls, row) for row in page_rows),
+            cursor,
+            limit,
+            cursor_col=cursor_col,
+        )
+
+    def _paginate_mapped(
+        self,
+        stmt: Any,
+        model: type[Any],
+        mapper: Any,
+        cursor: UUID | None,
+        limit: int,
+        *,
+        cursor_col: Any | None = None,
+    ) -> Page[Any]:
         key_col = cursor_col or model.id
         if cursor is not None:
             stmt = stmt.where(key_col > cursor)
@@ -587,9 +1266,77 @@ class SqlAcademicRepository:
             if has_more and page_rows
             else None
         )
-        return Page[T](
-            items=tuple(_dto(dto_cls, row) for row in page_rows),
+        return Page(
+            items=tuple(mapper(page_rows)),
             next_cursor=next_cursor,
+        )
+
+    def _hydrate_departments(
+        self, tenant_id: UUID, rows: list[Department]
+    ) -> tuple[DepartmentSummary, ...]:
+        campus_names = self._name_map(
+            Campus,
+            tenant_id,
+            {r.campus_id for r in rows if r.campus_id is not None},
+        )
+        return tuple(
+            DepartmentSummary(
+                tenant_id=r.tenant_id,
+                id=r.id,
+                name=r.name,
+                campus_id=r.campus_id,
+                campus_name=campus_names.get(r.campus_id) if r.campus_id else None,
+                active=r.active,
+            )
+            for r in rows
+        )
+
+    def _hydrate_sections(
+        self, tenant_id: UUID, rows: list[Section]
+    ) -> tuple[SectionSummary, ...]:
+        sem_names = self._name_map(
+            Semester, tenant_id, {r.semester_id for r in rows}
+        )
+        prog_names = self._name_map(
+            Programme,
+            tenant_id,
+            {r.programme_id for r in rows if r.programme_id is not None},
+        )
+        return tuple(
+            SectionSummary(
+                tenant_id=r.tenant_id,
+                id=r.id,
+                name=r.name,
+                semester_id=r.semester_id,
+                semester_name=sem_names.get(r.semester_id),
+                programme_id=r.programme_id,
+                programme_name=prog_names.get(r.programme_id) if r.programme_id else None,
+                active=r.active,
+            )
+            for r in rows
+        )
+
+    def _hydrate_offerings(
+        self, tenant_id: UUID, rows: list[SubjectOffering]
+    ) -> tuple[SubjectOfferingSummary, ...]:
+        sec_names = self._name_map(
+            Section, tenant_id, {r.section_id for r in rows}
+        )
+        sub_names = self._name_map(
+            Subject, tenant_id, {r.subject_id for r in rows}
+        )
+        return tuple(
+            SubjectOfferingSummary(
+                tenant_id=r.tenant_id,
+                id=r.id,
+                name=r.name,
+                section_id=r.section_id,
+                section_name=sec_names.get(r.section_id),
+                subject_id=r.subject_id,
+                subject_name=sub_names.get(r.subject_id),
+                active=r.active,
+            )
+            for r in rows
         )
 
     def _get_dto(
@@ -737,12 +1484,19 @@ class SqlAcademicRepository:
             stmt = stmt.where(Department.campus_id == campus_id)
         if active is not None:
             stmt = stmt.where(Department.active.is_(active))
-        return self._paginate(stmt, Department, DepartmentSummary, cursor, limit)
+        return self._paginate_mapped(
+            stmt,
+            Department,
+            lambda rows: self._hydrate_departments(tenant_id, rows),
+            cursor,
+            limit,
+        )
 
     def get_department(
         self, tenant_id: UUID, department_id: UUID
     ) -> DepartmentSummary | None:
-        return self._get_dto(Department, tenant_id, department_id, DepartmentSummary)
+        row = self._get(Department, tenant_id, department_id)
+        return self._hydrate_departments(tenant_id, [row])[0] if row is not None else None
 
     def create_department(
         self,
@@ -752,16 +1506,16 @@ class SqlAcademicRepository:
         name: str,
         campus_id: UUID | None,
     ) -> DepartmentSummary:
-        return self._create_dto(
-            Department(
-                tenant_id=tenant_id,
-                id=department_id,
-                name=name,
-                campus_id=campus_id,
-                active=True,
-            ),
-            DepartmentSummary,
+        row = Department(
+            tenant_id=tenant_id,
+            id=department_id,
+            name=name,
+            campus_id=campus_id,
+            active=True,
         )
+        self.session.add(row)
+        self.session.flush()
+        return self._hydrate_departments(tenant_id, [row])[0]
 
     def update_department(
         self,
@@ -772,21 +1526,25 @@ class SqlAcademicRepository:
         campus_id: UUID | None = None,
         update_campus: bool = False,
     ) -> DepartmentSummary | None:
-        fields: dict[str, Any] = {}
+        row = self._get(Department, tenant_id, department_id)
+        if row is None:
+            return None
         if name is not None:
-            fields["name"] = name
+            row.name = name
         if update_campus:
-            fields["campus_id"] = campus_id
-        return self._update_dto(
-            Department, tenant_id, department_id, DepartmentSummary, fields
-        )
+            row.campus_id = campus_id
+        self.session.flush()
+        return self._hydrate_departments(tenant_id, [row])[0]
 
     def set_department_active(
         self, tenant_id: UUID, department_id: UUID, active: bool
     ) -> DepartmentSummary | None:
-        return self._set_active(
-            Department, tenant_id, department_id, active, DepartmentSummary
-        )
+        row = self._get(Department, tenant_id, department_id)
+        if row is None:
+            return None
+        row.active = active
+        self.session.flush()
+        return self._hydrate_departments(tenant_id, [row])[0]
 
     def has_active_department_children(
         self, tenant_id: UUID, department_id: UUID
@@ -1021,6 +1779,7 @@ class SqlAcademicRepository:
         tenant_id: UUID,
         *,
         actor_id: UUID | None,
+        roles: frozenset[str] = frozenset(),
         semester_id: UUID | None,
         programme_id: UUID | None,
         active: bool | None,
@@ -1029,14 +1788,67 @@ class SqlAcademicRepository:
     ) -> Page[SectionSummary]:
         stmt = select(Section).where(Section.tenant_id == tenant_id)
         if actor_id is not None:
-            stmt = _active_section_chain(stmt).join(
-                ClassCoordinator,
-                and_(
-                    ClassCoordinator.tenant_id == Section.tenant_id,
-                    ClassCoordinator.section_id == Section.id,
-                    ClassCoordinator.user_id == actor_id,
-                    ClassCoordinator.active.is_(True),
-                ),
+            filters = []
+            if "department_head" in roles:
+                directory = SqlInstitutionDirectory(
+                    self.session,
+                    identity_directory(self.session, SqlInstitutionStatus(self.session)),
+                )
+                headed = directory.headed_department_ids(tenant_id, actor_id)
+                if headed:
+                    filters.append(
+                        Section.programme_id.in_(
+                            select(Programme.id)
+                            .join(
+                                Department,
+                                and_(
+                                    Department.tenant_id == Programme.tenant_id,
+                                    Department.id == Programme.department_id,
+                                ),
+                            )
+                            .where(
+                                Programme.tenant_id == tenant_id,
+                                Programme.active.is_(True),
+                                Programme.department_id.in_(headed),
+                                Department.active.is_(True),
+                            )
+                        )
+                    )
+            if "class_coordinator" in roles:
+                filters.append(
+                    and_(
+                        Section.active.is_(True),
+                        Section.id.in_(
+                            select(ClassCoordinator.section_id).where(
+                                ClassCoordinator.tenant_id == tenant_id,
+                                ClassCoordinator.user_id == actor_id,
+                                ClassCoordinator.active.is_(True),
+                            )
+                        ),
+                    )
+                )
+            if not filters:
+                return Page[SectionSummary](items=(), next_cursor=None)
+            stmt = (
+                stmt.join(
+                    Semester,
+                    and_(
+                        Semester.tenant_id == Section.tenant_id,
+                        Semester.id == Section.semester_id,
+                    ),
+                )
+                .join(
+                    AcademicYear,
+                    and_(
+                        AcademicYear.tenant_id == Semester.tenant_id,
+                        AcademicYear.id == Semester.academic_year_id,
+                    ),
+                )
+                .where(
+                    Semester.active.is_(True),
+                    AcademicYear.active.is_(True),
+                    or_(*filters),
+                )
             )
         if semester_id is not None:
             stmt = stmt.where(Section.semester_id == semester_id)
@@ -1044,10 +1856,17 @@ class SqlAcademicRepository:
             stmt = stmt.where(Section.programme_id == programme_id)
         if active is not None:
             stmt = stmt.where(Section.active.is_(active))
-        return self._paginate(stmt, Section, SectionSummary, cursor, limit)
+        return self._paginate_mapped(
+            stmt,
+            Section,
+            lambda rows: self._hydrate_sections(tenant_id, rows),
+            cursor,
+            limit,
+        )
 
     def get_section(self, tenant_id: UUID, section_id: UUID) -> SectionSummary | None:
-        return self._get_dto(Section, tenant_id, section_id, SectionSummary)
+        row = self._get(Section, tenant_id, section_id)
+        return self._hydrate_sections(tenant_id, [row])[0] if row is not None else None
 
     def create_section(
         self,
@@ -1058,17 +1877,17 @@ class SqlAcademicRepository:
         semester_id: UUID,
         programme_id: UUID | None,
     ) -> SectionSummary:
-        return self._create_dto(
-            Section(
-                tenant_id=tenant_id,
-                id=section_id,
-                name=name,
-                semester_id=semester_id,
-                programme_id=programme_id,
-                active=True,
-            ),
-            SectionSummary,
+        row = Section(
+            tenant_id=tenant_id,
+            id=section_id,
+            name=name,
+            semester_id=semester_id,
+            programme_id=programme_id,
+            active=True,
         )
+        self.session.add(row)
+        self.session.flush()
+        return self._hydrate_sections(tenant_id, [row])[0]
 
     def update_section(
         self,
@@ -1080,23 +1899,27 @@ class SqlAcademicRepository:
         programme_id: UUID | None = None,
         update_programme: bool = False,
     ) -> SectionSummary | None:
-        fields: dict[str, Any] = {}
+        row = self._get(Section, tenant_id, section_id)
+        if row is None:
+            return None
         if name is not None:
-            fields["name"] = name
+            row.name = name
         if semester_id is not None:
-            fields["semester_id"] = semester_id
+            row.semester_id = semester_id
         if update_programme:
-            fields["programme_id"] = programme_id
-        return self._update_dto(
-            Section, tenant_id, section_id, SectionSummary, fields
-        )
+            row.programme_id = programme_id
+        self.session.flush()
+        return self._hydrate_sections(tenant_id, [row])[0]
 
     def set_section_active(
         self, tenant_id: UUID, section_id: UUID, active: bool
     ) -> SectionSummary | None:
-        return self._set_active(
-            Section, tenant_id, section_id, active, SectionSummary
-        )
+        row = self._get(Section, tenant_id, section_id)
+        if row is None:
+            return None
+        row.active = active
+        self.session.flush()
+        return self._hydrate_sections(tenant_id, [row])[0]
 
     def has_active_section_children(self, tenant_id: UUID, section_id: UUID) -> bool:
         return self._has_active_child(
@@ -1189,34 +2012,56 @@ class SqlAcademicRepository:
         stmt = select(SubjectOffering).where(SubjectOffering.tenant_id == tenant_id)
         if actor_id is not None:
             filters = []
+            if "department_head" in roles:
+                directory = SqlInstitutionDirectory(
+                    self.session,
+                    identity_directory(self.session, SqlInstitutionStatus(self.session)),
+                )
+                headed = directory.headed_department_ids(tenant_id, actor_id)
+                if headed:
+                    filters.append(
+                        and_(
+                            Subject.department_id.in_(headed),
+                            Programme.department_id.in_(headed),
+                        )
+                    )
             if "class_coordinator" in roles:
                 filters.append(
-                    SubjectOffering.section_id.in_(
-                        select(ClassCoordinator.section_id).where(
-                            ClassCoordinator.tenant_id == tenant_id,
-                            ClassCoordinator.user_id == actor_id,
-                            ClassCoordinator.active.is_(True),
-                        )
+                    and_(
+                        SubjectOffering.active.is_(True),
+                        SubjectOffering.section_id.in_(
+                            select(ClassCoordinator.section_id).where(
+                                ClassCoordinator.tenant_id == tenant_id,
+                                ClassCoordinator.user_id == actor_id,
+                                ClassCoordinator.active.is_(True),
+                            )
+                        ),
                     )
                 )
             if "subject_teacher" in roles:
                 filters.append(
-                    SubjectOffering.id.in_(
-                        select(TeacherAssignment.offering_id).where(
-                            TeacherAssignment.tenant_id == tenant_id,
-                            TeacherAssignment.user_id == actor_id,
-                            TeacherAssignment.active.is_(True),
-                        )
+                    and_(
+                        SubjectOffering.active.is_(True),
+                        SubjectOffering.id.in_(
+                            select(TeacherAssignment.offering_id).where(
+                                TeacherAssignment.tenant_id == tenant_id,
+                                TeacherAssignment.user_id == actor_id,
+                                TeacherAssignment.active.is_(True),
+                            )
+                        ),
                     )
                 )
             if "student" in roles:
                 filters.append(
-                    SubjectOffering.id.in_(
-                        select(StudentEnrolment.offering_id).where(
-                            StudentEnrolment.tenant_id == tenant_id,
-                            StudentEnrolment.user_id == actor_id,
-                            StudentEnrolment.active.is_(True),
-                        )
+                    and_(
+                        SubjectOffering.active.is_(True),
+                        SubjectOffering.id.in_(
+                            select(StudentEnrolment.offering_id).where(
+                                StudentEnrolment.tenant_id == tenant_id,
+                                StudentEnrolment.user_id == actor_id,
+                                StudentEnrolment.active.is_(True),
+                            )
+                        ),
                     )
                 )
             if not filters:
@@ -1236,7 +2081,6 @@ class SqlAcademicRepository:
                     Subject.id == SubjectOffering.subject_id,
                 ),
             ).where(
-                SubjectOffering.active.is_(True),
                 Subject.active.is_(True),
                 or_(*filters),
             )
@@ -1246,14 +2090,19 @@ class SqlAcademicRepository:
             stmt = stmt.where(SubjectOffering.subject_id == subject_id)
         if active is not None:
             stmt = stmt.where(SubjectOffering.active.is_(active))
-        return self._paginate(stmt, SubjectOffering, SubjectOfferingSummary, cursor, limit)
+        return self._paginate_mapped(
+            stmt,
+            SubjectOffering,
+            lambda rows: self._hydrate_offerings(tenant_id, rows),
+            cursor,
+            limit,
+        )
 
     def get_offering(
         self, tenant_id: UUID, offering_id: UUID
     ) -> SubjectOfferingSummary | None:
-        return self._get_dto(
-            SubjectOffering, tenant_id, offering_id, SubjectOfferingSummary
-        )
+        row = self._get(SubjectOffering, tenant_id, offering_id)
+        return self._hydrate_offerings(tenant_id, [row])[0] if row is not None else None
 
     def create_offering(
         self,
@@ -1264,17 +2113,17 @@ class SqlAcademicRepository:
         section_id: UUID,
         subject_id: UUID,
     ) -> SubjectOfferingSummary:
-        return self._create_dto(
-            SubjectOffering(
-                tenant_id=tenant_id,
-                id=offering_id,
-                name=name,
-                section_id=section_id,
-                subject_id=subject_id,
-                active=True,
-            ),
-            SubjectOfferingSummary,
+        row = SubjectOffering(
+            tenant_id=tenant_id,
+            id=offering_id,
+            name=name,
+            section_id=section_id,
+            subject_id=subject_id,
+            active=True,
         )
+        self.session.add(row)
+        self.session.flush()
+        return self._hydrate_offerings(tenant_id, [row])[0]
 
     def update_offering(
         self,
@@ -1285,23 +2134,27 @@ class SqlAcademicRepository:
         section_id: UUID | None = None,
         subject_id: UUID | None = None,
     ) -> SubjectOfferingSummary | None:
-        fields: dict[str, Any] = {}
+        row = self._get(SubjectOffering, tenant_id, offering_id)
+        if row is None:
+            return None
         if name is not None:
-            fields["name"] = name
+            row.name = name
         if section_id is not None:
-            fields["section_id"] = section_id
+            row.section_id = section_id
         if subject_id is not None:
-            fields["subject_id"] = subject_id
-        return self._update_dto(
-            SubjectOffering, tenant_id, offering_id, SubjectOfferingSummary, fields
-        )
+            row.subject_id = subject_id
+        self.session.flush()
+        return self._hydrate_offerings(tenant_id, [row])[0]
 
     def set_offering_active(
         self, tenant_id: UUID, offering_id: UUID, active: bool
     ) -> SubjectOfferingSummary | None:
-        return self._set_active(
-            SubjectOffering, tenant_id, offering_id, active, SubjectOfferingSummary
-        )
+        row = self._get(SubjectOffering, tenant_id, offering_id)
+        if row is None:
+            return None
+        row.active = active
+        self.session.flush()
+        return self._hydrate_offerings(tenant_id, [row])[0]
 
     def has_duplicate_offering(
         self,
@@ -1683,6 +2536,8 @@ class SqlAcademicRepository:
         self,
         tenant_id: UUID,
         *,
+        actor_id: UUID | None = None,
+        roles: frozenset[str] = frozenset(),
         q: str | None = None,
         department_id: UUID | None = None,
         section_id: UUID | None = None,
@@ -1692,11 +2547,52 @@ class SqlAcademicRepository:
         cursor: UUID | None = None,
         limit: int = 50,
     ) -> Page[StudentProfileSummary]:
-        members = [
-            m
-            for m in list_tenant_members(self.session, tenant_id, status=status)
-            if InstitutionRole.student in m.roles
-        ]
+        if actor_id is not None:
+            is_hod = "department_head" in roles
+            allowed_statuses = (
+                {MembershipStatus.active, MembershipStatus.invited}
+                if is_hod
+                else {MembershipStatus.active}
+            )
+            if status is not None and status not in allowed_statuses:
+                return Page[StudentProfileSummary](items=(), next_cursor=None)
+            directory = SqlInstitutionDirectory(
+                self.session,
+                identity_directory(self.session, SqlInstitutionStatus(self.session)),
+            )
+            active_visible = directory.visible_student_ids(tenant_id, actor_id, roles)
+            invited_visible: set[UUID] = set()
+            if is_hod and status in (None, MembershipStatus.invited):
+                headed = directory.headed_department_ids(tenant_id, actor_id)
+                invited_visible = directory._hod_visible_student_ids(
+                    tenant_id, headed, primary_only=True
+                )
+            if not active_visible and not invited_visible:
+                return Page[StudentProfileSummary](items=(), next_cursor=None)
+            members = [
+                m
+                for m in list_tenant_members(self.session, tenant_id, status=status)
+                if InstitutionRole.student in m.roles
+                and (
+                    (
+                        m.status == MembershipStatus.active
+                        and m.account_status.value == "active"
+                        and m.user_id in active_visible
+                    )
+                    or (
+                        is_hod
+                        and m.status == MembershipStatus.invited
+                        and m.account_status.value != "disabled"
+                        and m.user_id in invited_visible
+                    )
+                )
+            ]
+        else:
+            members = [
+                m
+                for m in list_tenant_members(self.session, tenant_id, status=status)
+                if InstitutionRole.student in m.roles
+            ]
         summaries = self._build_student_summaries(tenant_id, members)
         needle = q.strip().lower() if q and q.strip() else None
         filtered: list[StudentProfileSummary] = []
@@ -1825,6 +2721,8 @@ class SqlAcademicRepository:
         self,
         tenant_id: UUID,
         *,
+        actor_id: UUID | None = None,
+        roles: frozenset[str] = frozenset(),
         q: str | None = None,
         department_id: UUID | None = None,
         role: InstitutionRole | None = None,
@@ -1839,12 +2737,77 @@ class SqlAcademicRepository:
                 InstitutionRole.subject_teacher,
             }
         )
-        members = [
-            m
-            for m in list_tenant_members(self.session, tenant_id, status=status)
-            if any(r in faculty_roles for r in m.roles)
-            and (role is None or role in m.roles)
-        ]
+        if actor_id is not None:
+            is_hod = "department_head" in roles
+            allowed_statuses = (
+                {MembershipStatus.active, MembershipStatus.invited}
+                if is_hod
+                else {MembershipStatus.active}
+            )
+            if status is not None and status not in allowed_statuses:
+                return Page[FacultyProfileSummary](items=(), next_cursor=None)
+            directory = SqlInstitutionDirectory(
+                self.session,
+                identity_directory(self.session, SqlInstitutionStatus(self.session)),
+            )
+            active_visible = directory.visible_faculty_ids(tenant_id, actor_id, roles)
+            invited_visible: set[UUID] = set()
+            if is_hod and status in (None, MembershipStatus.invited):
+                headed = directory.headed_department_ids(tenant_id, actor_id)
+                if headed:
+                    invited_visible = set(
+                        self.session.scalars(
+                            select(FacultyProfile.user_id)
+                            .join(
+                                Department,
+                                and_(
+                                    Department.tenant_id == FacultyProfile.tenant_id,
+                                    Department.id == FacultyProfile.department_id,
+                                ),
+                            )
+                            .where(
+                                FacultyProfile.tenant_id == tenant_id,
+                                FacultyProfile.department_id.in_(headed),
+                                Department.active.is_(True),
+                            )
+                        ).all()
+                    )
+            if not active_visible and not invited_visible:
+                return Page[FacultyProfileSummary](items=(), next_cursor=None)
+            members = [
+                m
+                for m in list_tenant_members(self.session, tenant_id, status=status)
+                if any(r in faculty_roles for r in m.roles)
+                and (role is None or role in m.roles)
+                and (
+                    (
+                        m.status == MembershipStatus.active
+                        and m.account_status.value == "active"
+                        and m.user_id in active_visible
+                    )
+                    or (
+                        is_hod
+                        and m.status == MembershipStatus.invited
+                        and m.account_status.value != "disabled"
+                        and not any(
+                            r
+                            in {
+                                InstitutionRole.institution_owner,
+                                InstitutionRole.institution_admin,
+                            }
+                            for r in m.roles
+                        )
+                        and m.user_id in invited_visible
+                    )
+                )
+            ]
+        else:
+            members = [
+                m
+                for m in list_tenant_members(self.session, tenant_id, status=status)
+                if any(r in faculty_roles for r in m.roles)
+                and (role is None or role in m.roles)
+            ]
         summaries = self._build_faculty_summaries(tenant_id, members)
         needle = q.strip().lower() if q and q.strip() else None
         filtered: list[FacultyProfileSummary] = []
@@ -2041,6 +3004,31 @@ class SqlAcademicRepository:
         if member is None:
             return None
 
+        headed_departments: tuple[DepartmentSummary, ...] = ()
+        if InstitutionRole.department_head in member.roles:
+            dept_rows = list(
+                self.session.scalars(
+                    select(Department)
+                    .join(
+                        DepartmentHead,
+                        and_(
+                            DepartmentHead.tenant_id == Department.tenant_id,
+                            DepartmentHead.department_id == Department.id,
+                        ),
+                    )
+                    .join(Institution, Institution.tenant_id == Department.tenant_id)
+                    .where(
+                        DepartmentHead.tenant_id == tenant_id,
+                        DepartmentHead.user_id == user_id,
+                        DepartmentHead.active.is_(True),
+                        Department.active.is_(True),
+                        Institution.active.is_(True),
+                    )
+                    .order_by(Department.name, Department.id)
+                ).all()
+            )
+            headed_departments = self._hydrate_departments(tenant_id, dept_rows)
+
         homeroom_sections: list[AssignedSectionSummary] = []
         if InstitutionRole.class_coordinator in member.roles:
             sec_rows = self.session.execute(
@@ -2174,11 +3162,52 @@ class SqlAcademicRepository:
         return FacultyResponsibilitiesSummary(
             tenant_id=tenant_id,
             user_id=user_id,
+            headed_departments=headed_departments,
             homeroom_sections=tuple(homeroom_sections),
             teaching_offerings=tuple(teaching_offerings),
         )
 
     # --- R4.3 Classrooms & Announcements ---
+
+    def _hydrate_assigned_offering_summaries(
+        self, tenant_id: UUID, rows: Sequence[Any]
+    ) -> list[AssignedOfferingSummary]:
+        offering_ids = [r.offering_id for r in rows]
+        teachers_by_offering: dict[UUID, list[str]] = {oid: [] for oid in offering_ids}
+        if offering_ids:
+            t_rows = self.session.execute(
+                select(TeacherAssignment.offering_id, TeacherAssignment.user_id).where(
+                    TeacherAssignment.tenant_id == tenant_id,
+                    TeacherAssignment.offering_id.in_(offering_ids),
+                    TeacherAssignment.active.is_(True),
+                )
+            ).all()
+            t_names = user_display_names(
+                self.session, list({tr.user_id for tr in t_rows})
+            )
+            for oid, uid in t_rows:
+                name = t_names.get(uid)
+                if name and name not in teachers_by_offering[oid]:
+                    teachers_by_offering[oid].append(name)
+
+        return [
+            AssignedOfferingSummary(
+                offering_id=r.offering_id,
+                offering_name=r.offering_name,
+                subject_id=r.subject_id,
+                subject_name=r.subject_name,
+                section_id=r.section_id,
+                section_name=r.section_name,
+                semester_id=r.semester_id,
+                semester_name=r.semester_name,
+                academic_year_id=r.academic_year_id,
+                academic_year_name=r.academic_year_name,
+                department_id=r.department_id,
+                department_name=r.department_name,
+                teacher_names=tuple(sorted(teachers_by_offering[r.offering_id])),
+            )
+            for r in rows
+        ]
 
     def _query_offering_summaries(
         self, tenant_id: UUID, user_id: UUID, assignment_model: type[Any]
@@ -2238,42 +3267,7 @@ class SqlAcademicRepository:
             )
             .order_by(SubjectOffering.name, Section.name)
         ).all()
-        offering_ids = [r.offering_id for r in rows]
-        teachers_by_offering: dict[UUID, list[str]] = {oid: [] for oid in offering_ids}
-        if offering_ids:
-            t_rows = self.session.execute(
-                select(TeacherAssignment.offering_id, TeacherAssignment.user_id).where(
-                    TeacherAssignment.tenant_id == tenant_id,
-                    TeacherAssignment.offering_id.in_(offering_ids),
-                    TeacherAssignment.active.is_(True),
-                )
-            ).all()
-            t_names = user_display_names(
-                self.session, list({tr.user_id for tr in t_rows})
-            )
-            for oid, uid in t_rows:
-                name = t_names.get(uid)
-                if name and name not in teachers_by_offering[oid]:
-                    teachers_by_offering[oid].append(name)
-
-        return [
-            AssignedOfferingSummary(
-                offering_id=r.offering_id,
-                offering_name=r.offering_name,
-                subject_id=r.subject_id,
-                subject_name=r.subject_name,
-                section_id=r.section_id,
-                section_name=r.section_name,
-                semester_id=r.semester_id,
-                semester_name=r.semester_name,
-                academic_year_id=r.academic_year_id,
-                academic_year_name=r.academic_year_name,
-                department_id=r.department_id,
-                department_name=r.department_name,
-                teacher_names=tuple(sorted(teachers_by_offering[r.offering_id])),
-            )
-            for r in rows
-        ]
+        return self._hydrate_assigned_offering_summaries(tenant_id, rows)
 
     def get_my_classrooms(
         self, tenant_id: UUID, user_id: UUID
@@ -2479,3 +3473,446 @@ class SqlAcademicRepository:
         self.session.delete(row)
         self.session.flush()
         return True
+
+    def _scoped_department_ids(
+        self,
+        tenant_id: UUID,
+        *,
+        actor_id: UUID | None,
+        department_id: UUID | None,
+    ) -> list[UUID]:
+        if actor_id is not None:
+            directory = SqlInstitutionDirectory(
+                self.session,
+                identity_directory(self.session, SqlInstitutionStatus(self.session)),
+            )
+            headed = list(directory.headed_department_ids(tenant_id, actor_id))
+            if department_id is not None:
+                if department_id not in headed:
+                    raise AccessError(403, "forbidden", "Department is outside your scope")
+                return [department_id]
+            return headed
+        if department_id is not None:
+            dept = self._get(Department, tenant_id, department_id)
+            if dept is None:
+                return []
+            return [department_id]
+        return list(
+            self.session.scalars(
+                select(Department.id)
+                .where(Department.tenant_id == tenant_id, Department.active.is_(True))
+                .order_by(Department.name, Department.id)
+            ).all()
+        )
+
+    def _department_offering_rows(
+        self,
+        tenant_id: UUID,
+        dept_ids: Sequence[UUID],
+        *,
+        subject_id: UUID | None = None,
+        offering_id: UUID | None = None,
+    ) -> list[Any]:
+        if not dept_ids:
+            return []
+        stmt = (
+            _active_section_chain(
+                select(
+                    SubjectOffering.id.label("offering_id"),
+                    SubjectOffering.name.label("offering_name"),
+                    Subject.id.label("subject_id"),
+                    Subject.name.label("subject_name"),
+                    Section.id.label("section_id"),
+                    Section.name.label("section_name"),
+                    Semester.id.label("semester_id"),
+                    Semester.name.label("semester_name"),
+                    AcademicYear.id.label("academic_year_id"),
+                    AcademicYear.name.label("academic_year_name"),
+                    Department.id.label("department_id"),
+                    Department.name.label("department_name"),
+                )
+                .select_from(SubjectOffering)
+                .join(
+                    Subject,
+                    and_(
+                        Subject.tenant_id == SubjectOffering.tenant_id,
+                        Subject.id == SubjectOffering.subject_id,
+                    ),
+                )
+                .join(
+                    Section,
+                    and_(
+                        Section.tenant_id == SubjectOffering.tenant_id,
+                        Section.id == SubjectOffering.section_id,
+                    ),
+                )
+            )
+            .join(
+                Department,
+                and_(
+                    Department.tenant_id == Subject.tenant_id,
+                    Department.id == Subject.department_id,
+                ),
+            )
+            .where(
+                SubjectOffering.tenant_id == tenant_id,
+                SubjectOffering.active.is_(True),
+                Subject.active.is_(True),
+                Department.active.is_(True),
+                Subject.department_id.in_(dept_ids),
+                Programme.department_id.in_(dept_ids),
+            )
+            .order_by(Subject.name, Section.name, SubjectOffering.name)
+        )
+        if subject_id is not None:
+            stmt = stmt.where(Subject.id == subject_id)
+        if offering_id is not None:
+            stmt = stmt.where(SubjectOffering.id == offering_id)
+        return list(self.session.execute(stmt).all())
+
+    def list_department_announcements(
+        self,
+        tenant_id: UUID,
+        *,
+        actor_id: UUID | None,
+        department_id: UUID | None = None,
+        offering_id: UUID | None = None,
+        subject_id: UUID | None = None,
+        limit: int = 100,
+    ) -> Page[DepartmentAnnouncementSummary]:
+        dept_ids = self._scoped_department_ids(
+            tenant_id, actor_id=actor_id, department_id=department_id
+        )
+        off_rows = self._department_offering_rows(
+            tenant_id, dept_ids, subject_id=subject_id, offering_id=offering_id
+        )
+        if not off_rows:
+            return Page[DepartmentAnnouncementSummary](items=(), next_cursor=None)
+        off_meta = {r.offering_id: r for r in off_rows}
+        ann_rows = list(
+            self.session.scalars(
+                select(ClassroomAnnouncement)
+                .where(
+                    ClassroomAnnouncement.tenant_id == tenant_id,
+                    ClassroomAnnouncement.offering_id.in_(list(off_meta.keys())),
+                )
+                .order_by(
+                    ClassroomAnnouncement.pinned.desc(),
+                    ClassroomAnnouncement.created_at.desc(),
+                )
+                .limit(limit)
+            ).all()
+        )
+        names = user_display_names(
+            self.session, list({r.author_user_id for r in ann_rows})
+        )
+        items = tuple(
+            DepartmentAnnouncementSummary(
+                tenant_id=r.tenant_id,
+                id=r.id,
+                offering_id=r.offering_id,
+                offering_name=off_meta[r.offering_id].offering_name,
+                subject_id=off_meta[r.offering_id].subject_id,
+                subject_name=off_meta[r.offering_id].subject_name,
+                section_id=off_meta[r.offering_id].section_id,
+                section_name=off_meta[r.offering_id].section_name,
+                department_id=off_meta[r.offering_id].department_id,
+                department_name=off_meta[r.offering_id].department_name,
+                author_user_id=r.author_user_id,
+                author_name=names.get(r.author_user_id, "Faculty"),
+                title=r.title,
+                body=r.body,
+                pinned=r.pinned,
+                created_at=r.created_at,
+                updated_at=r.updated_at,
+            )
+            for r in ann_rows
+        )
+        return Page[DepartmentAnnouncementSummary](items=items, next_cursor=None)
+
+    def list_department_materials(
+        self,
+        tenant_id: UUID,
+        *,
+        actor_id: UUID | None,
+        department_id: UUID | None = None,
+        offering_id: UUID | None = None,
+        subject_id: UUID | None = None,
+        limit: int = 100,
+    ) -> Page[DepartmentMaterialSummary]:
+        from ..sources.models import Source, SourceVersion
+
+        dept_ids = self._scoped_department_ids(
+            tenant_id, actor_id=actor_id, department_id=department_id
+        )
+        off_rows = self._department_offering_rows(
+            tenant_id, dept_ids, subject_id=subject_id, offering_id=offering_id
+        )
+        if not off_rows:
+            return Page[DepartmentMaterialSummary](items=(), next_cursor=None)
+        off_meta = {r.offering_id: r for r in off_rows}
+        src_rows = list(
+            self.session.execute(
+                select(Source, SourceVersion)
+                .outerjoin(
+                    SourceVersion,
+                    and_(
+                        SourceVersion.tenant_id == Source.tenant_id,
+                        SourceVersion.version_id == Source.latest_version_id,
+                    ),
+                )
+                .where(
+                    Source.tenant_id == tenant_id,
+                    Source.offering_id.in_(list(off_meta.keys())),
+                    Source.origin_kind == "teacher_resource",
+                    Source.visibility == "offering_published",
+                    Source.lifecycle_state == "active",
+                )
+                .order_by(Source.updated_at.desc())
+                .limit(limit)
+            ).all()
+        )
+        items = tuple(
+            DepartmentMaterialSummary(
+                tenant_id=src.tenant_id,
+                source_id=src.source_id,
+                title=src.title,
+                folder_label=src.folder_label,
+                input_format=ver.input_format if ver is not None else "unknown",
+                original_filename=ver.original_filename if ver is not None else None,
+                offering_id=src.offering_id,
+                offering_name=off_meta[src.offering_id].offering_name,
+                subject_id=off_meta[src.offering_id].subject_id,
+                subject_name=off_meta[src.offering_id].subject_name,
+                section_id=off_meta[src.offering_id].section_id,
+                section_name=off_meta[src.offering_id].section_name,
+                updated_at=src.updated_at,
+            )
+            for src, ver in src_rows
+            if src.offering_id is not None and src.offering_id in off_meta
+        )
+        return Page[DepartmentMaterialSummary](items=items, next_cursor=None)
+
+    def get_department_overview(
+        self,
+        tenant_id: UUID,
+        *,
+        actor_id: UUID | None,
+        roles: frozenset[str],
+        department_id: UUID | None = None,
+    ) -> DepartmentOverviewSummary:
+        from ..assessments.repository import SqlAssessmentRepository
+        from ..contracts import TenantContext
+        from ..sources.models import Source
+
+        dept_ids = self._scoped_department_ids(
+            tenant_id, actor_id=actor_id, department_id=department_id
+        )
+        if not dept_ids:
+            return DepartmentOverviewSummary(
+                tenant_id=tenant_id,
+                departments=(),
+                faculty_count=0,
+                invited_faculty_count=0,
+                student_count=0,
+                invited_student_count=0,
+                sections_count=0,
+                subjects_count=0,
+                offerings_count=0,
+                coordinator_assignments_count=0,
+                teacher_assignments_count=0,
+                published_materials_count=0,
+                announcements_count=0,
+                offerings_with_results=0,
+                total_published_assessments=0,
+                average_percentage=None,
+                subjects=(),
+                offerings=(),
+                recent_announcements=(),
+            )
+        dept_rows = list(
+            self.session.scalars(
+                select(Department)
+                .where(Department.tenant_id == tenant_id, Department.id.in_(dept_ids))
+                .order_by(Department.name, Department.id)
+            ).all()
+        )
+        departments = self._hydrate_departments(tenant_id, dept_rows)
+        dept_names = {d.id: d.name for d in departments}
+
+        faculty_page = self.list_faculty_profiles(
+            tenant_id,
+            actor_id=actor_id,
+            roles=roles if actor_id is not None else frozenset({"institution_admin"}),
+            department_id=department_id,
+            limit=500,
+        )
+        faculty_count = sum(1 for f in faculty_page.items if f.membership_status == "active")
+        invited_faculty_count = sum(
+            1 for f in faculty_page.items if f.membership_status == "invited"
+        )
+
+        student_page = self.list_student_profiles(
+            tenant_id,
+            actor_id=actor_id,
+            roles=roles if actor_id is not None else frozenset({"institution_admin"}),
+            department_id=department_id,
+            limit=500,
+        )
+        student_count = sum(1 for s in student_page.items if s.membership_status == "active")
+        invited_student_count = sum(
+            1 for s in student_page.items if s.membership_status == "invited"
+        )
+
+        sec_ids = list(
+            self.session.scalars(
+                _active_section_chain(select(Section.id))
+                .where(
+                    Section.tenant_id == tenant_id,
+                    Programme.department_id.in_(dept_ids),
+                    Programme.active.is_(True),
+                )
+            ).all()
+        )
+        coord_count = (
+            int(
+                self.session.scalar(
+                    select(func.count())
+                    .select_from(ClassCoordinator)
+                    .where(
+                        ClassCoordinator.tenant_id == tenant_id,
+                        ClassCoordinator.section_id.in_(sec_ids),
+                        ClassCoordinator.active.is_(True),
+                    )
+                )
+                or 0
+            )
+            if sec_ids
+            else 0
+        )
+
+        subj_rows = list(
+            self.session.scalars(
+                select(Subject)
+                .where(
+                    Subject.tenant_id == tenant_id,
+                    Subject.active.is_(True),
+                    Subject.department_id.in_(dept_ids),
+                )
+                .order_by(Subject.name, Subject.id)
+            ).all()
+        )
+        off_rows = self._department_offering_rows(tenant_id, dept_ids)
+        offerings = tuple(self._hydrate_assigned_offering_summaries(tenant_id, off_rows))
+        offering_ids = [o.offering_id for o in offerings]
+
+        enrol_counts: dict[UUID, int] = {}
+        teacher_assignments_count = 0
+        published_materials_count = 0
+        announcements_count = 0
+        if offering_ids:
+            teacher_assignments_count = int(
+                self.session.scalar(
+                    select(func.count())
+                    .select_from(TeacherAssignment)
+                    .where(
+                        TeacherAssignment.tenant_id == tenant_id,
+                        TeacherAssignment.offering_id.in_(offering_ids),
+                        TeacherAssignment.active.is_(True),
+                    )
+                )
+                or 0
+            )
+            for oid, cnt in self.session.execute(
+                select(StudentEnrolment.offering_id, func.count())
+                .where(
+                    StudentEnrolment.tenant_id == tenant_id,
+                    StudentEnrolment.offering_id.in_(offering_ids),
+                    StudentEnrolment.active.is_(True),
+                )
+                .group_by(StudentEnrolment.offering_id)
+            ).all():
+                enrol_counts[oid] = int(cnt)
+            published_materials_count = int(
+                self.session.scalar(
+                    select(func.count())
+                    .select_from(Source)
+                    .where(
+                        Source.tenant_id == tenant_id,
+                        Source.offering_id.in_(offering_ids),
+                        Source.origin_kind == "teacher_resource",
+                        Source.visibility == "offering_published",
+                        Source.lifecycle_state == "active",
+                    )
+                )
+                or 0
+            )
+            announcements_count = int(
+                self.session.scalar(
+                    select(func.count())
+                    .select_from(ClassroomAnnouncement)
+                    .where(
+                        ClassroomAnnouncement.tenant_id == tenant_id,
+                        ClassroomAnnouncement.offering_id.in_(offering_ids),
+                    )
+                )
+                or 0
+            )
+
+        subjects_overview: list[DepartmentSubjectOverview] = []
+        for s in subj_rows:
+            s_offs = [o for o in offerings if o.subject_id == s.id]
+            s_teachers = sorted({t for o in s_offs for t in o.teacher_names})
+            s_sections = sorted({o.section_name for o in s_offs})
+            s_sems = sorted({o.semester_name for o in s_offs})
+            subjects_overview.append(
+                DepartmentSubjectOverview(
+                    id=s.id,
+                    name=s.name,
+                    department_id=s.department_id,
+                    department_name=dept_names.get(s.department_id) if s.department_id else None,
+                    active=s.active,
+                    offerings_count=len(s_offs),
+                    enrolled_count=sum(enrol_counts.get(o.offering_id, 0) for o in s_offs),
+                    section_names=tuple(s_sections),
+                    semester_names=tuple(s_sems),
+                    teacher_names=tuple(s_teachers),
+                )
+            )
+
+        perf_context = TenantContext(
+            tenant_id=tenant_id,
+            actor_id=actor_id or UUID(int=0),
+            roles=roles,
+        )
+        perf = SqlAssessmentRepository(self.session).get_institution_performance(
+            perf_context,
+            offering_ids=set(offering_ids),
+        )
+        recent = self.list_department_announcements(
+            tenant_id,
+            actor_id=actor_id,
+            department_id=department_id,
+            limit=5,
+        )
+        return DepartmentOverviewSummary(
+            tenant_id=tenant_id,
+            departments=departments,
+            faculty_count=faculty_count,
+            invited_faculty_count=invited_faculty_count,
+            student_count=student_count,
+            invited_student_count=invited_student_count,
+            sections_count=len(sec_ids),
+            subjects_count=len(subj_rows),
+            offerings_count=len(offerings),
+            coordinator_assignments_count=coord_count,
+            teacher_assignments_count=teacher_assignments_count,
+            published_materials_count=published_materials_count,
+            announcements_count=announcements_count,
+            offerings_with_results=perf.offerings_with_results,
+            total_published_assessments=perf.total_published_assessments,
+            average_percentage=perf.institution_average_percentage,
+            subjects=tuple(subjects_overview),
+            offerings=offerings,
+            recent_announcements=recent.items,
+        )

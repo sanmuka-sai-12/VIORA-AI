@@ -24,8 +24,8 @@ ENTITY_ADMIN_ACTIONS: dict[str, frozenset[str]] = {
     "campus": frozenset({"campus.read", "campus.update", "campus.lifecycle", "campus.department.create"}),
     "department": frozenset({
         "department.read", "department.update_metadata", "department.update", "department.lifecycle",
-        "department.programme.create", "department.subject.create", "department.head.assign",
-        "department.head.list", "department.head.revoke",
+        "department.programme.create", "department.subject.create", "department.member.onboard",
+        "department.head.assign", "department.head.list", "department.head.revoke",
     }),
     "programme": frozenset({"programme.read", "programme.update", "programme.lifecycle"}),
     "academic_year": frozenset({
@@ -124,7 +124,7 @@ class Policy:
         if resource.kind == "institution" and target == tenant:
             return self._permits_institution(action, roles, is_admin)
         if resource.kind == "membership":
-            return self._permits_membership(tenant, actor, target, action, is_owner, is_admin)
+            return self._permits_membership(tenant, actor, target, action, roles, is_owner, is_admin)
         if resource.kind == "guardian_link":
             if action == "guardian_link.revoke" and is_admin:
                 return True
@@ -150,18 +150,55 @@ class Policy:
             return not (action in ACTIVE_PARENT_REQUIRED_ACTIONS and not status)
 
         if resource.kind == "department" and "department_head" in roles and action in {
-            "department.read", "department.update_metadata", "department.head.list",
+            "department.read",
+            "department.update_metadata",
+            "department.head.list",
+            "department.subject.create",
+            "department.member.onboard",
         }:
             return self.institutions.heads_department(tenant, actor, target)
-        if resource.kind in {"programme", "subject"} and "department_head" in roles and action == f"{resource.kind}.read":
-            if self.institutions.entity_active(tenant, resource.kind, target) is not True:
+        if resource.kind == "programme" and "department_head" in roles and action == "programme.read":
+            if self.institutions.entity_active(tenant, "programme", target) is not True:
                 return False
-            dept_id = self.institutions.entity_department(tenant, resource.kind, target)
+            dept_id = self.institutions.entity_department(tenant, "programme", target)
             return dept_id is not None and self.institutions.heads_department(tenant, actor, dept_id)
-        if resource.kind == "section" and "class_coordinator" in roles and action in {
-            "section.read", "section.update_metadata", "section.coordinator.list", "section.roster.read", "section.performance.read",
+        if resource.kind == "subject" and "department_head" in roles and action in {
+            "subject.read", "subject.update", "subject.lifecycle",
         }:
-            return self.institutions.coordinates_section(tenant, actor, target)
+            status = self.institutions.entity_active(tenant, "subject", target)
+            if status is None or (action == "subject.read" and not status):
+                return False
+            dept_id = self.institutions.entity_department(tenant, "subject", target)
+            return dept_id is not None and self.institutions.heads_department(tenant, actor, dept_id)
+        if resource.kind in {"academic_year", "semester"} and "department_head" in roles:
+            if action == f"{resource.kind}.read":
+                return self.institutions.entity_active(tenant, resource.kind, target) is True
+            if action == "semester.section.create" and resource.kind == "semester":
+                return self.institutions.entity_active(tenant, "semester", target) is True and bool(
+                    self.institutions.headed_department_ids(tenant, actor)
+                )
+        if resource.kind == "section":
+            if "department_head" in roles and action in {
+                "section.read",
+                "section.update",
+                "section.update_metadata",
+                "section.lifecycle",
+                "section.offering.create",
+                "section.coordinator.list",
+                "section.coordinator.assign",
+                "section.coordinator.revoke",
+                "section.roster.read",
+                "section.performance.read",
+            }:
+                sec_dept = self.institutions.section_department(tenant, target)
+                if sec_dept is not None and self.institutions.heads_department(tenant, actor, sec_dept):
+                    if action == "section.offering.create":
+                        return self.institutions.section_active(tenant, target)
+                    return True
+            if "class_coordinator" in roles and action in {
+                "section.read", "section.update_metadata", "section.coordinator.list", "section.roster.read", "section.performance.read",
+            }:
+                return self.institutions.coordinates_section(tenant, actor, target)
         if resource.kind == "offering":
             return self._permits_offering(tenant, actor, target, action, roles, is_admin)
         if resource.kind == "assessment":
@@ -174,26 +211,53 @@ class Policy:
             )
         if resource.kind == "student_profile":
             if action == "student.profile.read":
-                if is_admin or "department_head" in roles:
+                if is_admin:
                     return True
-                if "class_coordinator" in roles and self.institutions.coordinator_has_student(tenant, actor, target):
+                if "department_head" in roles and self.institutions.department_has_student(
+                    tenant, actor, target
+                ):
                     return True
-                if "subject_teacher" in roles and self.institutions.teacher_has_student(tenant, actor, target):
+                if "class_coordinator" in roles and self.institutions.coordinator_has_student(
+                    tenant, actor, target
+                ):
+                    return True
+                if "subject_teacher" in roles and self.institutions.teacher_has_student(
+                    tenant, actor, target
+                ):
                     return True
                 return actor == target and "student" in roles
             if action == "student.profile.update":
-                return is_admin
+                return is_admin or (
+                    "department_head" in roles
+                    and self.institutions.department_has_primary_student(tenant, actor, target)
+                )
             return False
         if resource.kind == "faculty_profile":
             if action == "faculty.profile.read":
-                return is_admin or bool(roles & {"department_head", "class_coordinator", "subject_teacher"})
+                if is_admin:
+                    return True
+                if roles & {"department_head", "class_coordinator", "subject_teacher"}:
+                    return self.institutions.can_view_faculty(
+                        tenant, actor, target, roles
+                    )
+                return False
             if action == "faculty.responsibilities.read":
-                return is_admin or (
-                    actor == target
-                    and bool(roles & {"department_head", "class_coordinator", "subject_teacher"})
+                return (
+                    is_admin
+                    or (
+                        actor == target
+                        and bool(roles & {"department_head", "class_coordinator", "subject_teacher"})
+                    )
+                    or (
+                        "department_head" in roles
+                        and self.institutions.can_view_faculty(tenant, actor, target, roles)
+                    )
                 )
             if action == "faculty.profile.update":
-                return is_admin
+                return is_admin or (
+                    "department_head" in roles
+                    and self.institutions.department_has_primary_faculty(tenant, actor, target)
+                )
             return False
         if resource.kind == "workflow_job":
             job_source = None if self.workflows is None else self.workflows.job_source_id(tenant, target)
@@ -208,12 +272,27 @@ class Policy:
     def _permits_institution(action: str, roles: frozenset[str], is_admin: bool) -> bool:
         if is_admin and action in INSTITUTION_ADMIN_ACTIONS:
             return True
-        if action in {"department.list", "programme.list", "subject.list"}:
-            return "department_head" in roles
+        if (
+            action
+            in {
+                "department.list",
+                "programme.list",
+                "subject.list",
+                "academic_year.list",
+                "semester.list",
+                "section.list",
+                "offering.list",
+                "department.performance.read",
+            }
+            and "department_head" in roles
+        ):
+            return True
         if action == "section.list":
             return "class_coordinator" in roles
         if action == "offering.list":
             return bool(roles & {"class_coordinator", "subject_teacher", "student"})
+        if action == "department.performance.read":
+            return is_admin
         if action == "responsibilities.self.read":
             return bool(roles)
         if action in {"student.directory.list", "faculty.directory.list"}:
@@ -227,7 +306,7 @@ class Policy:
         )
 
     def _permits_membership(
-        self, tenant: "UUID", actor: "UUID", target: "UUID", action: str, is_owner: bool, is_admin: bool,
+        self, tenant: "UUID", actor: "UUID", target: "UUID", action: str, roles: frozenset[str], is_owner: bool, is_admin: bool,
     ) -> bool:
         if action in {"membership.read", "membership.lifecycle"}:
             if not is_admin:
@@ -237,8 +316,16 @@ class Policy:
             return True
         if action in {"role.admin.grant", "role.admin.revoke"}:
             return is_owner and not (action == "role.admin.grant" and actor == target)
-        if action in {"role.grant", "role.revoke"}:
-            if not is_admin or (action == "role.grant" and actor == target):
+        if action == "role.grant":
+            if actor == target:
+                return False
+            if is_admin:
+                return is_owner or not (OWNER_OR_ADMIN_ROLES & self.identities.unrevoked_roles(target, tenant))
+            return "department_head" in roles and self.institutions.department_has_primary_faculty(
+                tenant, actor, target
+            )
+        if action == "role.revoke":
+            if not is_admin:
                 return False
             return is_owner or not (OWNER_OR_ADMIN_ROLES & self.identities.unrevoked_roles(target, tenant))
         return False
@@ -246,7 +333,45 @@ class Policy:
     def _permits_offering(
         self, tenant: "UUID", actor: "UUID", target: "UUID", action: str, roles: frozenset[str], is_admin: bool,
     ) -> bool:
-        has_teacher, has_student, has_coord = "subject_teacher" in roles, "student" in roles, "class_coordinator" in roles
+        has_teacher, has_student, has_coord, has_hod = (
+            "subject_teacher" in roles,
+            "student" in roles,
+            "class_coordinator" in roles,
+            "department_head" in roles,
+        )
+
+        if (
+            has_hod
+            and action in {"offering.update", "offering.lifecycle"}
+            and self.institutions.department_has_offering(
+                tenant, actor, target, require_active=False, same_department=True
+            )
+        ):
+            return True
+
+        if has_hod and action in {
+            "offering.catalog.read",
+            "offering.teacher.list",
+            "offering.teacher.assign",
+            "offering.teacher.revoke",
+            "offering.enrolment.list",
+            "offering.enrolment.create",
+            "offering.enrolment.withdraw",
+            "announcement.list",
+            "assessment.list",
+            "assessment.performance.read",
+            "source.offering.list",
+        }:
+            same_dept = action in {
+                "offering.teacher.assign",
+                "offering.teacher.revoke",
+                "offering.enrolment.create",
+                "offering.enrolment.withdraw",
+            }
+            if self.institutions.department_has_offering(
+                tenant, actor, target, require_active=True, same_department=same_dept
+            ):
+                return True
 
         if action in {"offering.read", "offering.teach", "offering.catalog.read", "offering.teacher.list", "offering.enrolment.list"}:
             if not (has_teacher or has_student or has_coord):
@@ -306,13 +431,17 @@ class Policy:
     def _permits_assessment(
         self, tenant: "UUID", actor: "UUID", target: "UUID", action: str, roles: frozenset[str],
     ) -> bool:
-        has_teacher, has_student = "subject_teacher" in roles, "student" in roles
-        if self.assessments is None or not (has_teacher or has_student):
+        has_teacher, has_student, has_hod = "subject_teacher" in roles, "student" in roles, "department_head" in roles
+        if self.assessments is None or not (has_teacher or has_student or has_hod):
             return False
         info = self.assessments.assessment_access_info(tenant, target)  # type: ignore[attr-defined]
         if info is None:
             return False
         if action == "assessment.read":
+            if has_hod and info.status == "published" and self.institutions.department_has_offering(
+                tenant, actor, info.offering_id, require_active=True
+            ):
+                return True
             t_cand = has_teacher
             s_cand = has_student and info.status == "published"
             if not (t_cand or s_cand):
@@ -373,14 +502,25 @@ class Policy:
     def _permits_source(
         self, tenant: "UUID", actor: "UUID", target: "UUID", action: str, roles: frozenset[str],
     ) -> bool:
-        has_teacher, has_student = "subject_teacher" in roles, "student" in roles
-        if self.sources is None or not (has_teacher or has_student):
+        has_teacher, has_student, has_hod = "subject_teacher" in roles, "student" in roles, "department_head" in roles
+        if self.sources is None or not (has_teacher or has_student or has_hod):
             return False
         info = self.sources.source_access_info(tenant, target)
         if info is None or info.offering_id is None or info.origin_kind == "unscoped":
             return False
 
         if info.origin_kind == "teacher_resource":
+            hod_cand = (
+                has_hod
+                and action in STUDENT_PUBLISHED_READ_ACTIONS
+                and info.visibility == "offering_published"
+                and info.lifecycle_state == "active"
+                and self.institutions.department_has_offering(
+                    tenant, actor, info.offering_id, require_active=True
+                )
+            )
+            if hod_cand:
+                return True
             t_cand = has_teacher and (action in TEACHER_RESOURCE_ACTIONS or (action in TEACHER_ACTIVE_RESOURCE_ACTIONS and info.lifecycle_state == "active"))
             s_cand = has_student and action in STUDENT_PUBLISHED_READ_ACTIONS and info.visibility == "offering_published" and info.lifecycle_state == "active"
             if not (t_cand or s_cand):

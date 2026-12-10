@@ -10,6 +10,13 @@ export type AppRouteId =
   | "teacher-class"
   | "teacher-subjects"
   | "teacher-department"
+  | "hod-faculty"
+  | "hod-students"
+  | "hod-academics"
+  | "hod-subjects"
+  | "hod-performance"
+  | "hod-materials"
+  | "hod-announcements"
   | "head-students"
   | "head-faculty"
   | "head-academics"
@@ -24,6 +31,7 @@ export interface RouteAccessInput {
   hasSelectedInstitution: boolean;
   tenantStatus?: "idle" | "loading" | "ready" | "error";
   defaultRoute?: AppRouteId;
+  routeAllowed?: boolean;
 }
 
 export interface RouteDecision {
@@ -41,6 +49,13 @@ export const INSTITUTION_SCOPED_ROUTES = new Set<AppRouteId>([
   "teacher-class",
   "teacher-subjects",
   "teacher-department",
+  "hod-faculty",
+  "hod-students",
+  "hod-academics",
+  "hod-subjects",
+  "hod-performance",
+  "hod-materials",
+  "hod-announcements",
   "head-students",
   "head-faculty",
   "head-academics",
@@ -117,6 +132,14 @@ export function evaluateRouteAccess(input: RouteAccessInput): RouteDecision {
     };
   }
 
+  if (hasSelectedInstitution && input.routeAllowed === false) {
+    return {
+      allowed: false,
+      effectiveRoute: defaultRoute,
+      reason: "ok",
+    };
+  }
+
   return {
     allowed: true,
     effectiveRoute: requestedRoute,
@@ -134,6 +157,14 @@ const PATH_TO_ROUTE: Record<string, AppRouteId> = {
   "/teaching/class": "teacher-class",
   "/teaching/subjects": "teacher-subjects",
   "/teaching/department": "teacher-department",
+  "/department/overview": "teacher-department",
+  "/department/faculty": "hod-faculty",
+  "/department/students": "hod-students",
+  "/department/academics": "hod-academics",
+  "/department/subjects": "hod-subjects",
+  "/department/performance": "hod-performance",
+  "/department/materials": "hod-materials",
+  "/department/announcements": "hod-announcements",
   "/college/students": "head-students",
   "/college/faculty": "head-faculty",
   "/college/academics": "head-academics",
@@ -162,6 +193,13 @@ const ROUTE_TO_PATH: Record<AppRouteId, string> = {
   "teacher-class": "/teaching/class",
   "teacher-subjects": "/teaching/subjects",
   "teacher-department": "/teaching/department",
+  "hod-faculty": "/department/faculty",
+  "hod-students": "/department/students",
+  "hod-academics": "/department/academics",
+  "hod-subjects": "/department/subjects",
+  "hod-performance": "/department/performance",
+  "hod-materials": "/department/materials",
+  "hod-announcements": "/department/announcements",
   "head-students": "/college/students",
   "head-faculty": "/college/faculty",
   "head-academics": "/college/academics",

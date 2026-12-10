@@ -510,6 +510,7 @@ class SqlSourceRepository:
         actor_id: UUID,
         is_assigned_teacher: bool,
         is_enrolled_student: bool,
+        is_supervised_hod: bool = False,
         teachers_can_view_student_submissions: bool,
         origin_kind: str | None,
         lifecycle_state: str | None,
@@ -527,7 +528,7 @@ class SqlSourceRepository:
                         Source.lifecycle_state == "active",
                     )
                 )
-        if is_enrolled_student:
+        if is_enrolled_student or is_supervised_hod:
             access_clauses.append(
                 and_(
                     Source.origin_kind == "teacher_resource",
@@ -535,6 +536,7 @@ class SqlSourceRepository:
                     Source.lifecycle_state == "active",
                 )
             )
+        if is_enrolled_student:
             access_clauses.append(
                 and_(
                     Source.origin_kind == "student_submission",

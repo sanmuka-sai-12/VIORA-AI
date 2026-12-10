@@ -78,6 +78,7 @@ class DepartmentSummary(Contract):
     id: UUID
     name: str
     campus_id: UUID | None
+    campus_name: str | None = None
     active: bool
 
 
@@ -149,7 +150,9 @@ class SectionSummary(Contract):
     id: UUID
     name: str
     semester_id: UUID
+    semester_name: str | None = None
     programme_id: UUID | None
+    programme_name: str | None = None
     active: bool
 
 
@@ -188,7 +191,9 @@ class SubjectOfferingSummary(Contract):
     id: UUID
     name: str
     section_id: UUID
+    section_name: str | None = None
     subject_id: UUID
+    subject_name: str | None = None
     active: bool
 
 
@@ -352,6 +357,7 @@ class AssignedOfferingSummary(Contract):
 class FacultyResponsibilitiesSummary(Contract):
     tenant_id: UUID
     user_id: UUID
+    headed_departments: tuple[DepartmentSummary, ...] = ()
     homeroom_sections: tuple[AssignedSectionSummary, ...]
     teaching_offerings: tuple[AssignedOfferingSummary, ...]
 
@@ -394,3 +400,74 @@ class ClassroomAnnouncementSummary(Contract):
     pinned: bool
     created_at: datetime
     updated_at: datetime
+
+
+class DepartmentAnnouncementSummary(Contract):
+    tenant_id: UUID
+    id: UUID
+    offering_id: UUID
+    offering_name: str
+    subject_id: UUID
+    subject_name: str
+    section_id: UUID
+    section_name: str
+    department_id: UUID | None
+    department_name: str | None
+    author_user_id: UUID
+    author_name: str
+    title: str
+    body: str
+    pinned: bool
+    created_at: datetime
+    updated_at: datetime
+
+
+class DepartmentSubjectOverview(Contract):
+    id: UUID
+    name: str
+    department_id: UUID | None
+    department_name: str | None
+    active: bool
+    offerings_count: int
+    enrolled_count: int
+    section_names: tuple[str, ...]
+    semester_names: tuple[str, ...]
+    teacher_names: tuple[str, ...]
+
+
+class DepartmentMaterialSummary(Contract):
+    tenant_id: UUID
+    source_id: UUID
+    title: str
+    folder_label: str | None
+    input_format: str
+    original_filename: str | None
+    offering_id: UUID
+    offering_name: str
+    subject_id: UUID
+    subject_name: str
+    section_id: UUID
+    section_name: str
+    updated_at: datetime
+
+
+class DepartmentOverviewSummary(Contract):
+    tenant_id: UUID
+    departments: tuple[DepartmentSummary, ...]
+    faculty_count: int
+    invited_faculty_count: int
+    student_count: int
+    invited_student_count: int
+    sections_count: int
+    subjects_count: int
+    offerings_count: int
+    coordinator_assignments_count: int
+    teacher_assignments_count: int
+    published_materials_count: int
+    announcements_count: int
+    offerings_with_results: int
+    total_published_assessments: int
+    average_percentage: float | None
+    subjects: tuple[DepartmentSubjectOverview, ...]
+    offerings: tuple[AssignedOfferingSummary, ...]
+    recent_announcements: tuple[DepartmentAnnouncementSummary, ...]

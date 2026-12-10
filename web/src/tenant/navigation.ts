@@ -14,7 +14,7 @@ export interface RoleFlags {
 export interface NavItemDescriptor {
   id: AppRouteId;
   label: string;
-  section: "learning" | "teaching" | "college" | "institution" | "account";
+  section: "learning" | "department" | "teaching" | "college" | "institution" | "account";
   route: AppRouteId;
 }
 
@@ -62,6 +62,7 @@ export function deriveRoleFlags(roles: readonly string[]): RoleFlags {
 export interface AssignedResponsibilitiesFlags {
   hasHomeroom: boolean;
   hasTeachingSubjects: boolean;
+  hasHeadedDepartments?: boolean;
 }
 
 /**
@@ -80,18 +81,22 @@ export function defaultRouteForRoles(
     flags.isSubjectTeacher && (responsibilities ? responsibilities.hasTeachingSubjects : true);
   const showHomeroom =
     flags.isClassCoordinator && (responsibilities ? responsibilities.hasHomeroom : true);
+  const showDepartment =
+    !flags.isAdmin &&
+    flags.isDepartmentHead &&
+    (responsibilities?.hasHeadedDepartments ?? true);
 
   if (flags.isAdmin) {
     return "head-students";
+  }
+  if (showDepartment) {
+    return "teacher-department";
   }
   if (showTeaching) {
     return "teacher-subjects";
   }
   if (showHomeroom) {
     return "teacher-class";
-  }
-  if (flags.isDepartmentHead) {
-    return "teacher-department";
   }
   if (flags.isStudent) {
     return "student-learning";
@@ -132,7 +137,82 @@ export function resolveRouteForResponsibilities(
   ) {
     return defaultRouteForRoles(roles, hasSelectedInstitution, responsibilities);
   }
+  if (
+    (route === "teacher-department" ||
+      route === "hod-faculty" ||
+      route === "hod-students" ||
+      route === "hod-academics" ||
+      route === "hod-subjects" ||
+      route === "hod-performance" ||
+      route === "hod-materials" ||
+      route === "hod-announcements") &&
+    !flags.isAdmin &&
+    flags.isDepartmentHead &&
+    responsibilities.hasHeadedDepartments === false
+  ) {
+    return defaultRouteForRoles(roles, hasSelectedInstitution, responsibilities);
+  }
   return route;
+}
+
+/**
+ * Checks whether the current actor roles permit navigating to the requested route.
+ */
+export function canAccessRoute(
+  route: AppRouteId,
+  roles: readonly string[],
+  hasSelectedInstitution: boolean,
+  responsibilities?: AssignedResponsibilitiesFlags,
+): boolean {
+  if (
+    route === "root" ||
+    route === "login" ||
+    route === "activate" ||
+    route === "health" ||
+    route === "account-password" ||
+    route === "institution"
+  ) {
+    return true;
+  }
+  if (!hasSelectedInstitution) {
+    return false;
+  }
+  const flags = deriveRoleFlags(roles);
+  switch (route) {
+    case "head-students":
+    case "head-faculty":
+    case "head-academics":
+    case "head-permissions":
+      return flags.isAdmin;
+    case "teacher-department":
+    case "hod-faculty":
+    case "hod-students":
+    case "hod-academics":
+    case "hod-subjects":
+    case "hod-performance":
+    case "hod-materials":
+    case "hod-announcements":
+      return (
+        !flags.isAdmin &&
+        flags.isDepartmentHead &&
+        (responsibilities?.hasHeadedDepartments ?? true)
+      );
+    case "teacher-class":
+      return (
+        flags.isAdmin ||
+        (flags.isClassCoordinator && (responsibilities?.hasHomeroom ?? true))
+      );
+    case "teacher-subjects":
+      return (
+        flags.isAdmin ||
+        (flags.isSubjectTeacher && (responsibilities?.hasTeachingSubjects ?? true))
+      );
+    case "student-learning":
+    case "student-classrooms":
+      return flags.isStudent;
+    case "guardians":
+      return flags.isGuardian;
+  }
 }
 
 /**
@@ -215,13 +295,62 @@ export function buildNavigationItems(
     });
   }
 
-  if (!flags.isAdmin && flags.isDepartmentHead) {
-    items.push({
-      id: "teacher-department",
-      label: "My Department",
-      section: "teaching",
-      route: "teacher-department",
-    });
+  const showDepartment =
+    !flags.isAdmin &&
+    flags.isDepartmentHead &&
+    (responsibilities?.hasHeadedDepartments ?? true);
+
+  if (showDepartment) {
+    items.push(
+      {
+        id: "teacher-department",
+        label: "Department Overview",
+        section: "department",
+        route: "teacher-department",
+      },
+      {
+        id: "hod-faculty",
+        label: "Faculty",
+        section: "department",
+        route: "hod-faculty",
+      },
+      {
+        id: "hod-students",
+        label: "Students",
+        section: "department",
+        route: "hod-students",
+      },
+      {
+        id: "hod-academics",
+        label: "Academic Structure",
+        section: "department",
+        route: "hod-academics",
+      },
+      {
+        id: "hod-subjects",
+        label: "Subjects & Classrooms",
+        section: "department",
+        route: "hod-subjects",
+      },
+      {
+        id: "hod-performance",
+        label: "Performance",
+        section: "department",
+        route: "hod-performance",
+      },
+      {
+        id: "hod-materials",
+        label: "Study Materials",
+        section: "department",
+        route: "hod-materials",
+      },
+      {
+        id: "hod-announcements",
+        label: "Announcements",
+        section: "department",
+        route: "hod-announcements",
+      },
+    );
   }
 
   if (flags.isStudent) {

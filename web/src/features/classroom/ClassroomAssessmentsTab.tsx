@@ -98,10 +98,12 @@ export function ClassroomAssessmentsTab({
   tenantId,
   offeringId,
   isTeacherView,
+  readOnlySupervisor = false,
 }: {
   tenantId: string;
   offeringId: string;
   isTeacherView: boolean;
+  readOnlySupervisor?: boolean;
 }) {
   const { apiClient, controller: authController } = useAuth();
   const feedback = useActionFeedback();
@@ -604,7 +606,7 @@ export function ClassroomAssessmentsTab({
                   >
                     {isTeacherView ? "Preview" : "View Details"}
                   </button>
-                  {!isTeacherView && (
+                  {!isTeacherView && !readOnlySupervisor && (
                     <button
                       type="button"
                       className="viora-btn viora-btn-sm viora-btn-primary"
@@ -614,7 +616,7 @@ export function ClassroomAssessmentsTab({
                       Start / Resume Attempt
                     </button>
                   )}
-                  {!isTeacherView && item.latest_result_version > 0 && (
+                  {!isTeacherView && !readOnlySupervisor && item.latest_result_version > 0 && (
                     <button
                       type="button"
                       className="viora-btn viora-btn-sm"

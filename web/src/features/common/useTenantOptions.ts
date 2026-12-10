@@ -151,7 +151,7 @@ export function useTenantOptions(flags: TenantOptionsFlags): TenantOptionsData {
         );
       }
 
-      if (flags.academicYears && roleFlags.isAdmin) {
+      if (flags.academicYears && (roleFlags.isAdmin || roleFlags.isDepartmentHead)) {
         tasks.push(
           authController
             .runWithFreshToken(() =>
@@ -165,7 +165,7 @@ export function useTenantOptions(flags: TenantOptionsFlags): TenantOptionsData {
         );
       }
 
-      if (flags.semesters && roleFlags.isAdmin) {
+      if (flags.semesters && (roleFlags.isAdmin || roleFlags.isDepartmentHead)) {
         tasks.push(
           authController
             .runWithFreshToken(() =>
@@ -179,7 +179,7 @@ export function useTenantOptions(flags: TenantOptionsFlags): TenantOptionsData {
         );
       }
 
-      if (flags.sections && (roleFlags.isAdmin || roleFlags.isClassCoordinator)) {
+      if (flags.sections && (roleFlags.isAdmin || roleFlags.isClassCoordinator || roleFlags.isDepartmentHead)) {
         tasks.push(
           authController
             .runWithFreshToken(() =>
@@ -218,6 +218,47 @@ export function useTenantOptions(flags: TenantOptionsFlags): TenantOptionsData {
             .then((res) => {
               if (res.data) next.members = res.data.items;
             }),
+        );
+      } else if (flags.members && roleFlags.isDepartmentHead) {
+        tasks.push(
+          Promise.all([
+            authController.runWithFreshToken(() =>
+              apiClient.GET("/api/v1/tenants/{tenant_id}/faculty", {
+                params: { path: { tenant_id: tenantId }, query: { limit: 100 } },
+              }),
+            ),
+            authController.runWithFreshToken(() =>
+              apiClient.GET("/api/v1/tenants/{tenant_id}/students", {
+                params: { path: { tenant_id: tenantId }, query: { limit: 100 } },
+              }),
+            ),
+          ]).then(([facRes, stuRes]) => {
+            const mapped: MemberSummary[] = [];
+            const seen = new Set<string>();
+            for (const f of facRes.data?.items ?? []) {
+              seen.add(f.user_id);
+              mapped.push({
+                tenant_id: f.tenant_id,
+                user_id: f.user_id,
+                display_name: f.display_name,
+                account_status: f.account_status as MemberSummary["account_status"],
+                status: f.membership_status as MemberSummary["status"],
+                roles: f.roles as MemberSummary["roles"],
+              });
+            }
+            for (const s of stuRes.data?.items ?? []) {
+              if (seen.has(s.user_id)) continue;
+              mapped.push({
+                tenant_id: s.tenant_id,
+                user_id: s.user_id,
+                display_name: s.display_name,
+                account_status: s.account_status as MemberSummary["account_status"],
+                status: s.membership_status as MemberSummary["status"],
+                roles: ["student"],
+              });
+            }
+            next.members = mapped;
+          }),
         );
       }
 

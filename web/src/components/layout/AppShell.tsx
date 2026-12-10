@@ -30,6 +30,7 @@ export interface AppShellProps {
 
 const SECTION_LABELS: Record<NavItemDescriptor["section"], string> = {
   learning: "Learning",
+  department: "Department",
   teaching: "Teaching",
   college: "College Head",
   institution: "Institution",
@@ -38,6 +39,7 @@ const SECTION_LABELS: Record<NavItemDescriptor["section"], string> = {
 
 const SECTION_ORDER: readonly NavItemDescriptor["section"][] = [
   "learning",
+  "department",
   "teaching",
   "college",
   "institution",

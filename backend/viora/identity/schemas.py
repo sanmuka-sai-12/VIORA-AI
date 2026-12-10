@@ -85,6 +85,7 @@ class MemberOnboardCreate(Contract):
     email: str = Field(min_length=3, max_length=320)
     display_name: str = Field(min_length=1, max_length=200)
     role: InstitutionRole | None = None
+    department_id: UUID | None = None
     initial_password: SecretStr | None = Field(
         default=None,
         min_length=12,

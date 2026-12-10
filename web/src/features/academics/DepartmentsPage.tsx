@@ -201,19 +201,24 @@ export function DepartmentsPage({ embedded = false }: { embedded?: boolean }) {
             key: "campus",
             header: "Campus",
             render: (d) =>
+              d.campus_name ??
               resolveLabelById(options.campuses, d.campus_id) ??
               (d.campus_id ? <UuidChip value={d.campus_id} /> : "Institution-wide"),
           },
         ]}
-        extraRowActions={(d) => (
-          <button
-            type="button"
-            className="viora-btn viora-btn-sm"
-            onClick={() => setHeadsDept(d)}
-          >
-            Heads
-          </button>
-        )}
+        extraRowActions={
+          flags.isAdmin || flags.isDepartmentHead
+            ? (d) => (
+                <button
+                  type="button"
+                  className="viora-btn viora-btn-sm"
+                  onClick={() => setHeadsDept(d)}
+                >
+                  Heads
+                </button>
+              )
+            : undefined
+        }
         canEditRow={() => flags.isAdmin || flags.isDepartmentHead}
         canToggleRow={() => flags.isAdmin}
         editModalTitle="Edit Department"

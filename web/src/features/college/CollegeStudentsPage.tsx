@@ -5,6 +5,7 @@ import {
   type MembershipStatus,
   type NormalizedApiError,
   type StudentProfileSummary,
+  type SubjectOfferingSummary,
 } from "../../api/client";
 import { useAuth } from "../../auth/AuthContext";
 import { ErrorState, LoadingSpinner } from "../../components/common/FeedbackStates";
@@ -42,6 +43,7 @@ export function CollegeStudentsPage() {
   const { snapshot: tenant } = useTenant();
   const tenantId = tenant.selectedTenantId;
   const flags = deriveRoleFlags(tenant.selectedInstitution?.roles ?? []);
+  const canManageStudents = flags.isAdmin || flags.isDepartmentHead;
   const feedback = useActionFeedback();
   const options = useTenantOptions({
     departments: true,
@@ -99,8 +101,110 @@ export function CollegeStudentsPage() {
     student: StudentProfileSummary;
     nextStatus: "active" | "disabled" | "revoked";
   } | null>(null);
+  const [enrolStudentModal, setEnrolStudentModal] =
+    useState<StudentProfileSummary | null>(null);
+  const [enrolOfferings, setEnrolOfferings] = useState<SubjectOfferingSummary[]>([]);
+  const [enrolledOfferingIds, setEnrolledOfferingIds] = useState<Set<string>>(new Set());
+  const [enrolLoading, setEnrolLoading] = useState(false);
+  const [enrolBusyId, setEnrolBusyId] = useState<string | null>(null);
+  const [enrolShowAllSections, setEnrolShowAllSections] = useState(false);
 
   const reload = useCallback(() => setReloadTick((t) => t + 1), []);
+
+  useEffect(() => {
+    if (!flags.isAdmin && flags.isDepartmentHead && !onboardDeptId && options.departments.length > 0) {
+      const firstActive = options.departments.find((d) => d.active);
+      if (firstActive) {
+        setOnboardDeptId(firstActive.id);
+      }
+    }
+  }, [flags.isAdmin, flags.isDepartmentHead, onboardDeptId, options.departments]);
+
+  const loadStudentEnrolments = useCallback(
+    async (student: StudentProfileSummary) => {
+      if (!tenantId) return;
+      setEnrolLoading(true);
+      try {
+        const offRes = await authController.runWithFreshToken(() =>
+          apiClient.GET("/api/v1/tenants/{tenant_id}/offerings", {
+            params: { path: { tenant_id: tenantId }, query: { active: true, limit: 100 } },
+          }),
+        );
+        const items = offRes.data?.items ?? [];
+        setEnrolOfferings(items);
+        const enrolledSet = new Set<string>();
+        await Promise.all(
+          items.map(async (off) => {
+            const enRes = await authController.runWithFreshToken(() =>
+              apiClient.GET("/api/v1/tenants/{tenant_id}/offerings/{offering_id}/enrolments", {
+                params: {
+                  path: { tenant_id: tenantId, offering_id: off.id },
+                  query: { active: true, limit: 100 },
+                },
+              }),
+            );
+            if (enRes.data?.items.some((e) => e.user_id === student.user_id && e.active)) {
+              enrolledSet.add(off.id);
+            }
+          }),
+        );
+        setEnrolledOfferingIds(enrolledSet);
+      } finally {
+        setEnrolLoading(false);
+      }
+    },
+    [apiClient, authController, tenantId],
+  );
+
+  const openEnrolments = (student: StudentProfileSummary) => {
+    setEnrolStudentModal(student);
+    setEnrolShowAllSections(!student.section_id);
+    void loadStudentEnrolments(student);
+  };
+
+  const handleToggleStudentEnrolment = async (offeringId: string, currentlyEnrolled: boolean) => {
+    if (!tenantId || !enrolStudentModal) return;
+    await feedback.runApiAction({
+      setBusy: (b) => setEnrolBusyId(b ? offeringId : null),
+      call: () =>
+        currentlyEnrolled
+          ? apiClient.POST(
+              "/api/v1/tenants/{tenant_id}/offerings/{offering_id}/enrolments/{user_id}/withdraw",
+              {
+                params: {
+                  path: {
+                    tenant_id: tenantId,
+                    offering_id: offeringId,
+                    user_id: enrolStudentModal.user_id,
+                  },
+                },
+              },
+            )
+          : apiClient.POST("/api/v1/tenants/{tenant_id}/offerings/{offering_id}/enrolments", {
+              params: { path: { tenant_id: tenantId, offering_id: offeringId } },
+              body: { user_id: enrolStudentModal.user_id },
+            }),
+      fallbackError: currentlyEnrolled
+        ? "Unable to withdraw student from offering."
+        : "Unable to enrol student into offering.",
+      onSuccess: () => {
+        setEnrolledOfferingIds((prev) => {
+          const next = new Set(prev);
+          if (currentlyEnrolled) {
+            next.delete(offeringId);
+          } else {
+            next.add(offeringId);
+          }
+          return next;
+        });
+        feedback.setActionSuccess(
+          currentlyEnrolled
+            ? `Withdrew ${enrolStudentModal.display_name} from offering.`
+            : `Enrolled ${enrolStudentModal.display_name} in offering.`,
+        );
+      },
+    });
+  };
 
   useEffect(() => {
     if (!tenantId) {
@@ -183,6 +287,11 @@ export function CollegeStudentsPage() {
       return;
     }
 
+    if (!flags.isAdmin && !onboardDeptId) {
+      feedback.setValidationError("Select a department within your scope.");
+      return;
+    }
+
     setLatestInvite(null);
     let onboarded: MemberOnboardResponse | null = null;
     const ok = await feedback.runApiAction({
@@ -194,6 +303,7 @@ export function CollegeStudentsPage() {
             email: onboardEmail.trim(),
             display_name: onboardName.trim(),
             role: "student",
+            department_id: onboardDeptId || null,
           },
         }),
       fallbackError: "Unable to onboard student.",
@@ -368,7 +478,7 @@ export function CollegeStudentsPage() {
         />
       )}
 
-      {flags.isAdmin && (
+      {canManageStudents && (
         <SectionCard
           title="Onboard Student"
           subtitle="Invite a student and assign their academic profile. New accounts require trusted email verification before activation."
@@ -413,15 +523,16 @@ export function CollegeStudentsPage() {
                 />
               </FormField>
 
-              <FormField label="Department" htmlFor="student-onboard-dept">
+              <FormField label={flags.isAdmin ? "Department" : "Department *"} htmlFor="student-onboard-dept">
                 <select
                   id="student-onboard-dept"
                   className="viora-select"
                   value={onboardDeptId}
                   onChange={(e) => setOnboardDeptId(e.target.value)}
                   disabled={adding}
+                  required={!flags.isAdmin}
                 >
-                  <option value="">Select department...</option>
+                  {flags.isAdmin && <option value="">Select department...</option>}
                   {options.departments.map((d) => (
                     <option key={d.id} value={d.id}>
                       {d.name}
@@ -690,6 +801,15 @@ export function CollegeStudentsPage() {
                     >
                       Profile
                     </button>
+                    {canManageStudents && s.membership_status === "active" && (
+                      <button
+                        type="button"
+                        className="viora-btn viora-btn-sm"
+                        onClick={() => openEnrolments(s)}
+                      >
+                        Enrolments
+                      </button>
+                    )}
                     {flags.isAdmin && s.membership_status !== "active" && (
                       <button
                         type="button"
@@ -787,7 +907,7 @@ export function CollegeStudentsPage() {
               </div>
             </div>
 
-            {flags.isAdmin && (
+            {canManageStudents && (
               <div className="viora-row">
                 <button
                   type="button"
@@ -825,15 +945,16 @@ export function CollegeStudentsPage() {
                   disabled={busy}
                 />
               </FormField>
-              <FormField label="Department" htmlFor="edit-student-dept">
+              <FormField label={flags.isAdmin ? "Department" : "Department *"} htmlFor="edit-student-dept">
                 <select
                   id="edit-student-dept"
                   className="viora-select"
                   value={editDeptId}
                   onChange={(e) => setEditDeptId(e.target.value)}
                   disabled={busy}
+                  required={!flags.isAdmin}
                 >
-                  <option value="">Unassigned</option>
+                  {flags.isAdmin && <option value="">Unassigned</option>}
                   {options.departments.map((d) => (
                     <option key={d.id} value={d.id}>
                       {d.name}
@@ -945,6 +1066,95 @@ export function CollegeStudentsPage() {
               </button>
             </div>
           </form>
+        )}
+      </ModalDialog>
+
+      <ModalDialog
+        open={enrolStudentModal !== null}
+        title={
+          enrolStudentModal
+            ? `Subject Enrolments — ${enrolStudentModal.display_name}`
+            : "Subject Enrolments"
+        }
+        description="Enrol or withdraw this student from active classroom offerings."
+        onClose={() => setEnrolStudentModal(null)}
+      >
+        {enrolLoading && <LoadingSpinner message="Loading classroom offerings..." />}
+        {!enrolLoading && enrolStudentModal && (
+          <div className="viora-stack">
+            {enrolStudentModal.section_id && (
+              <label className="viora-row" style={{ gap: "0.45rem", cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={enrolShowAllSections}
+                  onChange={(e) => setEnrolShowAllSections(e.target.checked)}
+                />
+                <span>
+                  Show offerings across all sections (otherwise showing{" "}
+                  <strong>{enrolStudentModal.section_name ?? "student's section"}</strong>)
+                </span>
+              </label>
+            )}
+            <DataTable<SubjectOfferingSummary>
+              rows={enrolOfferings.filter(
+                (o) =>
+                  enrolShowAllSections ||
+                  !enrolStudentModal.section_id ||
+                  o.section_id === enrolStudentModal.section_id,
+              )}
+              rowKey={(o) => o.id}
+              emptyTitle="No active classroom offerings"
+              emptyDescription="Create subject offerings or assign the student's section first."
+              columns={[
+                {
+                  key: "offering",
+                  header: "Classroom Offering",
+                  render: (o) => (
+                    <div>
+                      <strong>{o.subject_name ?? o.name}</strong>
+                      <div className="viora-muted" style={{ fontSize: "0.8rem" }}>
+                        {o.name} · {o.section_name ?? "Section"}
+                      </div>
+                    </div>
+                  ),
+                },
+                {
+                  key: "status",
+                  header: "Enrolment",
+                  render: (o) => (
+                    <StatusBadge tone={enrolledOfferingIds.has(o.id) ? "success" : "neutral"}>
+                      {enrolledOfferingIds.has(o.id) ? "Enrolled" : "Not enrolled"}
+                    </StatusBadge>
+                  ),
+                },
+                {
+                  key: "action",
+                  header: "Action",
+                  render: (o) => {
+                    const isEnrolled = enrolledOfferingIds.has(o.id);
+                    return (
+                      <button
+                        type="button"
+                        className={`viora-btn viora-btn-sm ${
+                          isEnrolled ? "viora-btn-danger" : "viora-btn-primary"
+                        }`}
+                        disabled={enrolBusyId === o.id}
+                        onClick={() =>
+                          void handleToggleStudentEnrolment(o.id, isEnrolled)
+                        }
+                      >
+                        {enrolBusyId === o.id
+                          ? "Saving..."
+                          : isEnrolled
+                            ? "Withdraw"
+                            : "Enrol"}
+                      </button>
+                    );
+                  },
+                },
+              ]}
+            />
+          </div>
         )}
       </ModalDialog>
 

@@ -14,7 +14,14 @@ from .contracts import ErrorResponse
 from .db import Database
 from .health import health_router
 from .http import Correlation, MultipartLimitMiddleware, configure_errors
-from .identity.public import auth_router, build_auth_service, membership_router
+from .identity.public import (
+    AuthService,
+    ManagedOnboardingService,
+    auth_router,
+    build_auth_service,
+    build_managed_onboarding_service,
+    membership_router,
+)
 from .identity.public import register_models as register_identity
 from .institution.public import register_models as register_institution
 from .institution.public import router as institution_router
@@ -32,6 +39,8 @@ def create_app(
     *,
     ai_gateway: AIGateway | None = None,
     artifact_store: ArtifactStore | None = None,
+    auth_service: AuthService | None = None,
+    onboarding_service: ManagedOnboardingService | None = None,
 ) -> FastAPI:
     register_authorization()
     register_institution()
@@ -43,18 +52,27 @@ def create_app(
     db = database or Database(config)
     if config.environment == "production" and config.auth is None:
         raise ValueError("AUTH_SIGNING_KEY is required in production")
-    auth_service = build_auth_service(db, config) if config.auth is not None else None
-    effective_access = access or AuthorizationService(db, auth_service)
+    resolved_auth = auth_service or (
+        build_auth_service(db, config) if config.auth is not None else None
+    )
+    resolved_onboarding = onboarding_service or (
+        build_managed_onboarding_service(db, config)
+        if config.auth is not None
+        else None
+    )
+    effective_access = access or AuthorizationService(db, resolved_auth)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         try:
-            if auth_service is not None and isinstance(
+            if resolved_auth is not None and isinstance(
                 effective_access, AuthorizationService
             ):
                 effective_access.validate_database()
             yield
         finally:
+            if onboarding_service is None and resolved_onboarding is not None:
+                resolved_onboarding.close()
             db.close()
 
     app = FastAPI(title="VIORA-AI", version="1.0.0", lifespan=lifespan)
@@ -93,9 +111,13 @@ def create_app(
     )
 
     api.include_router(health_router(db))
-    api.include_router(auth_router(config, db, auth_service))
+    api.include_router(
+        auth_router(config, db, resolved_auth, onboarding_service=resolved_onboarding)
+    )
     if isinstance(effective_access, AuthorizationService):
-        api.include_router(membership_router(effective_access))
+        api.include_router(
+            membership_router(effective_access, onboarding_service=resolved_onboarding)
+        )
         api.include_router(institution_router(effective_access))
         api.include_router(assessments_router(effective_access))
     api.include_router(

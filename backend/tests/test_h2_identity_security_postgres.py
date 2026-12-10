@@ -19,8 +19,12 @@ from pydantic import SecretStr
 from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.schema import CreateSchema, DropSchema
+
 from viora.config import AuthSettings, Settings
-from viora.database_roles import grant_application_privileges
+from viora.database_roles import (
+    grant_application_privileges,
+    grant_onboarding_verifier_privileges,
+)
 from viora.db import Database
 from viora.identity.auth import AuthFailure, AuthService
 from viora.identity.models import (
@@ -104,6 +108,7 @@ def security_env() -> Iterator[SecurityEnv]:
     admin = create_engine(admin_url)
     with admin.begin() as connection:
         grant_application_privileges(connection, role, schema)
+        grant_onboarding_verifier_privileges(connection, verifier_role, schema)
         quoted_schema = connection.dialect.identifier_preparer.quote(schema)
         quoted_verifier = connection.dialect.identifier_preparer.quote(verifier_role)
         connection.execute(

@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -164,6 +165,27 @@ class Correlation:
             )
 
 
+def summarize_validation_error(exc: ValidationError | RequestValidationError) -> str:
+    """Return a sanitized 422 message naming invalid fields/categories without leaking values."""
+    parts: list[str] = []
+    for err in exc.errors():
+        loc_items = [
+            str(item)
+            for item in err.get("loc", ())
+            if str(item) not in {"body", "query", "path", "__root__"}
+        ]
+        field_name = ".".join(loc_items) if loc_items else "request"
+        err_type = str(err.get("type") or "invalid")
+        entry = f"{field_name}: {err_type}"
+        if entry not in parts:
+            parts.append(entry)
+        if len(parts) >= 3:
+            break
+    if not parts:
+        return "Request validation failed"
+    return f"Request validation failed ({'; '.join(parts)})"
+
+
 def configure_errors(app: FastAPI) -> None:
     @app.exception_handler(AccessError)
     async def access_error(request: Request, exc: AccessError) -> Response:
@@ -173,7 +195,7 @@ def configure_errors(app: FastAPI) -> None:
     async def invalid_request(
         request: Request, exc: RequestValidationError
     ) -> Response:
-        return failure(request, 422, "invalid_request", "Request validation failed")
+        return failure(request, 422, "invalid_request", summarize_validation_error(exc))
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException) -> Response:

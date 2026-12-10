@@ -3,6 +3,7 @@ import type { AuthStatus } from "./session";
 export type AppRouteId =
   | "root"
   | "login"
+  | "activate"
   | "institution"
   | "student-learning"
   | "student-classrooms"
@@ -31,7 +32,7 @@ export interface RouteDecision {
   reason: "ok" | "initializing" | "require_auth" | "require_institution";
 }
 
-export const PUBLIC_ROUTES = new Set<AppRouteId>(["login", "health"]);
+export const PUBLIC_ROUTES = new Set<AppRouteId>(["login", "activate", "health"]);
 
 export const INSTITUTION_SCOPED_ROUTES = new Set<AppRouteId>([
   "institution",
@@ -69,10 +70,11 @@ export function evaluateRouteAccess(input: RouteAccessInput): RouteDecision {
   }
 
   if (authStatus === "unauthenticated") {
+    const isPublic = requestedRoute === "login" || requestedRoute === "activate";
     return {
-      allowed: requestedRoute === "login",
-      effectiveRoute: "login",
-      reason: requestedRoute === "login" ? "ok" : "require_auth",
+      allowed: isPublic,
+      effectiveRoute: isPublic ? requestedRoute : "login",
+      reason: isPublic ? "ok" : "require_auth",
     };
   }
 
@@ -81,6 +83,7 @@ export function evaluateRouteAccess(input: RouteAccessInput): RouteDecision {
     !hasSelectedInstitution &&
     (tenantStatus === "idle" || tenantStatus === "loading") &&
     (requestedRoute === "login" ||
+      requestedRoute === "activate" ||
       requestedRoute === "root" ||
       INSTITUTION_SCOPED_ROUTES.has(requestedRoute))
   ) {
@@ -91,7 +94,11 @@ export function evaluateRouteAccess(input: RouteAccessInput): RouteDecision {
     };
   }
 
-  if (requestedRoute === "login" || requestedRoute === "root") {
+  if (
+    requestedRoute === "login" ||
+    requestedRoute === "activate" ||
+    requestedRoute === "root"
+  ) {
     return {
       allowed: true,
       effectiveRoute: hasSelectedInstitution ? defaultRoute : "institution",
@@ -120,6 +127,7 @@ export function evaluateRouteAccess(input: RouteAccessInput): RouteDecision {
 const PATH_TO_ROUTE: Record<string, AppRouteId> = {
   "/": "root",
   "/login": "login",
+  "/auth/activate": "activate",
   "/institution": "institution",
   "/learning": "student-learning",
   "/learning/classrooms": "student-classrooms",
@@ -147,6 +155,7 @@ const PATH_TO_ROUTE: Record<string, AppRouteId> = {
 const ROUTE_TO_PATH: Record<AppRouteId, string> = {
   root: "/",
   login: "/login",
+  activate: "/auth/activate",
   institution: "/institution",
   "student-learning": "/learning",
   "student-classrooms": "/learning/classrooms",

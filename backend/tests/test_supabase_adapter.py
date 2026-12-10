@@ -382,3 +382,29 @@ def test_credential_verification_fail_closed_and_no_secret_leakage() -> None:
         )
     assert PASSWORD.get_secret_value() not in str(timeout_exc.value)
     assert ANON_KEY.get_secret_value() not in str(timeout_exc.value)
+
+
+def test_streaming_response_size_aborts_before_full_buffering() -> None:
+    chunks_read = 0
+
+    class _AbortCheckStream(httpx.SyncByteStream):
+        def __iter__(self):
+            nonlocal chunks_read
+            for _ in range(20):
+                chunks_read += 1
+                if chunks_read > 3:
+                    raise AssertionError("Stream was not aborted at byte bound")
+                yield b"x" * 32
+
+    cache = BoundedJwksCache(
+        f"{ISSUER}/.well-known/jwks.json",
+        max_jwks_bytes=64,
+        http_client=httpx.Client(
+            transport=httpx.MockTransport(
+                lambda r: httpx.Response(200, stream=_AbortCheckStream())
+            )
+        ),
+    )
+    with pytest.raises(AuthProviderUnavailable):
+        cache.get_signing_key("k1", "ES256")
+    assert chunks_read == 3

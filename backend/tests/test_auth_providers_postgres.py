@@ -11,6 +11,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 from test_h2_identity_security_postgres import SecurityEnv
 from test_h2_identity_security_postgres import security_env as security_env  # noqa: PLC0414 -- explicit pytest fixture re-export
+
 from viora.authorization.public import AuthorizationService
 from viora.config import AuthSettings
 from viora.contracts import ResourceRef
@@ -434,7 +435,7 @@ def test_upgrade_restricts_inherited_grants_and_preserves_users(
             )
             assert (
                 connection.scalar(text("SELECT version_num FROM alembic_version"))
-                == "0026_external_identities"
+                == "0027_managed_onboarding"
             )
             connection.execute(text("DELETE FROM external_identities"))
         command.downgrade(config, "0025_invitation_security")

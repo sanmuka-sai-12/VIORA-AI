@@ -457,5 +457,130 @@ test("Route guard enforces authentication and institution selection without clob
 
   assert.equal(routeFromPathname("/academics/offerings/"), "head-academics");
   assert.equal(routeFromPathname("/learning/"), "student-learning");
+  assert.equal(routeFromPathname("/auth/activate"), "activate");
+  assert.equal(pathnameForRoute("activate"), "/auth/activate");
+  assert.equal(
+    evaluateRouteAccess({
+      authStatus: "unauthenticated",
+      requestedRoute: "activate",
+      hasSelectedInstitution: false,
+    }).effectiveRoute,
+    "activate",
+  );
   assert.equal(pathnameForRoute("head-permissions"), "/college/permissions");
+});
+
+test("activation helpers extract invite fragment safely without side effects and clear URL history explicitly", async () => {
+  const {
+    clearUrlFragmentAndQuery,
+    extractInvitationTokenHashFromHref,
+    submitManagedActivation,
+    validateActivationSubmission,
+  } = await import("../features/auth/activationHelpers.ts");
+
+  const inviteHref = "http://localhost:5173/auth/activate#token_hash=th-secret-123&type=invite";
+  assert.equal(extractInvitationTokenHashFromHref(inviteHref), "th-secret-123");
+  // StrictMode pure read check: repeated reads before effect runs still return the hash
+  assert.equal(extractInvitationTokenHashFromHref(inviteHref), "th-secret-123");
+  assert.equal(
+    extractInvitationTokenHashFromHref(
+      "http://localhost:5173/auth/activate#token_hash=th-wrong&type=recovery",
+    ),
+    "",
+  );
+
+  const replaced: string[] = [];
+  clearUrlFragmentAndQuery({
+    location: {
+      pathname: "/auth/activate",
+      hash: "#token_hash=th-secret-123&type=invite",
+      search: "",
+    } as Location,
+    history: {
+      replaceState(_data: unknown, _unused: string, url?: string | URL | null) {
+        replaced.push(String(url));
+      },
+    } as History,
+  });
+  assert.deepEqual(replaced, ["/auth/activate"]);
+
+  assert.equal(
+    validateActivationSubmission({
+      tokenHash: "th-1",
+      activationToken: "",
+      password: "short",
+      confirmPassword: "short",
+    }).valid,
+    false,
+  );
+  assert.equal(
+    validateActivationSubmission({
+      tokenHash: "th-1",
+      activationToken: "",
+      password: "StrongPassword!123",
+      confirmPassword: "DifferentPassword!123",
+    }).valid,
+    false,
+  );
+
+  const calls: Array<{ url: string; headers: Record<string, string>; body: string; credentials?: string }> = [];
+  const fetchMock: typeof globalThis.fetch = async (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const headers = Object.fromEntries(new Headers(init?.headers).entries());
+    calls.push({
+      url,
+      headers,
+      body: String(init?.body ?? ""),
+      credentials: init?.credentials,
+    });
+    if (url.endsWith("/api/v1/auth/invitations/verify")) {
+      return new Response(JSON.stringify({ activation_token: "act-jwt-1" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (calls.length === 2) {
+      return new Response(
+        JSON.stringify({
+          code: "invalid_password",
+          message: "Password fails complexity policy.",
+          request_id: "req-1",
+        }),
+        { status: 422, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    return new Response(JSON.stringify({ status: "activated" }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+
+  // First submit calls /verify -> /complete; /complete fails with sanitized error while preserving activationToken
+  const firstAttempt = await submitManagedActivation({
+    tokenHash: "th-secret-123",
+    activationToken: "",
+    password: "StrongPassword!123",
+    fetchFn: fetchMock,
+    normalizeError: normalizeApiError,
+  });
+  assert.equal(firstAttempt.ok, false);
+  assert.equal(firstAttempt.activationToken, "act-jwt-1");
+  assert.equal(firstAttempt.clearTokenHash, true);
+  assert.equal(firstAttempt.error, "Password fails complexity policy.");
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].headers["x-viora-csrf"], "1");
+  assert.equal(calls[0].credentials, "include");
+  assert.equal(calls[1].headers["x-viora-csrf"], "1");
+
+  // Retry resumes straight to /complete without re-consuming token_hash on /verify
+  const secondAttempt = await submitManagedActivation({
+    tokenHash: "",
+    activationToken: firstAttempt.activationToken,
+    password: "StrongPassword!1234",
+    fetchFn: fetchMock,
+  });
+  assert.equal(secondAttempt.ok, true);
+  assert.equal(secondAttempt.activationToken, "");
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2].url, "/api/v1/auth/invitations/complete");
 });

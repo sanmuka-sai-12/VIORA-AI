@@ -14,6 +14,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -219,12 +220,45 @@ class AuthRateLimit(Base):
     request_count: Mapped[int] = mapped_column(Integer)
 
 
+INVITATION_STATUS_VALUES = (
+    "pending",
+    "provisioning",
+    "awaiting_activation",
+    "accepted",
+    "expired",
+    "revoked",
+    "failed",
+    "provisioning_indeterminate",
+)
+
+
 class AccountInvitation(Base):
     """One-time institution-issued invitation token for activating a pending account."""
 
     __tablename__ = "account_invitations"
     __table_args__ = (
         Index("ix_account_invitations_user_id", "user_id"),
+        Index(
+            "uq_account_invitations_active_tenant_email",
+            "invited_tenant_id",
+            "invited_email",
+            unique=True,
+            postgresql_where=text(
+                "status IN ('pending', 'provisioning', 'awaiting_activation', 'provisioning_indeterminate') "
+                "AND invited_tenant_id IS NOT NULL AND invited_email IS NOT NULL"
+            ),
+        ),
+        Index(
+            "uq_account_invitations_external_user",
+            "provider",
+            "issuer",
+            "external_user_id",
+            unique=True,
+            postgresql_where=text(
+                "provider IS NOT NULL AND issuer IS NOT NULL AND external_user_id IS NOT NULL "
+                "AND status IN ('awaiting_activation', 'accepted')"
+            ),
+        ),
         CheckConstraint(
             "purpose IS NULL OR purpose IN ('activation', 'membership')",
             name="ck_account_invitation_purpose",
@@ -232,6 +266,10 @@ class AccountInvitation(Base):
         CheckConstraint(
             "invited_email IS NULL OR (invited_email = lower(btrim(invited_email)) AND invited_email <> '')",
             name="ck_account_invitation_email",
+        ),
+        CheckConstraint(
+            "status IN ('pending', 'provisioning', 'awaiting_activation', 'accepted', 'expired', 'revoked', 'failed', 'provisioning_indeterminate')",
+            name="ck_account_invitation_status",
         ),
     )
 
@@ -248,3 +286,73 @@ class AccountInvitation(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     purpose: Mapped[str | None] = mapped_column(Text, default=None)
     invited_email: Mapped[str | None] = mapped_column(Text, default=None)
+    intended_role: Mapped[str | None] = mapped_column(Text, default=None)
+    invited_by_user_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("users.user_id", ondelete="RESTRICT"), default=None
+    )
+    provider: Mapped[str | None] = mapped_column(
+        String(PROVIDER_NAME_LENGTH), default=None
+    )
+    issuer: Mapped[str | None] = mapped_column(String(ISSUER_LENGTH), default=None)
+    external_user_id: Mapped[str | None] = mapped_column(
+        String(EXTERNAL_SUBJECT_LENGTH), default=None
+    )
+    status: Mapped[str] = mapped_column(Text, server_default="pending")
+    activated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
+    provisioning_attempts: Mapped[int] = mapped_column(Integer, server_default="0")
+    last_attempt_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
+    failure_code: Mapped[str | None] = mapped_column(Text, default=None)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
+class ManagedInvitationProvision(Base):
+    """Verifier-written provenance binding an invitation to a provider-issued subject."""
+
+    __tablename__ = "managed_invitation_provisions"
+
+    invitation_id: Mapped[UUID] = mapped_column(
+        ForeignKey("account_invitations.invitation_id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    tenant_id: Mapped[UUID]
+    user_id: Mapped[UUID]
+    email: Mapped[str] = mapped_column(Text)
+    provider: Mapped[str] = mapped_column(String(PROVIDER_NAME_LENGTH))
+    issuer: Mapped[str] = mapped_column(String(ISSUER_LENGTH))
+    external_user_id: Mapped[str] = mapped_column(String(EXTERNAL_SUBJECT_LENGTH))
+    provisioned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class ManagedActivationSession(Base):
+    """Durable, Fernet-encrypted activation state; plaintext tokens are never stored."""
+
+    __tablename__ = "managed_activation_sessions"
+    __table_args__ = (Index("ix_managed_activation_sessions_expires_at", "expires_at"),)
+
+    jti_hash: Mapped[str] = mapped_column(Text, primary_key=True)
+    invitation_id: Mapped[UUID] = mapped_column(
+        ForeignKey("account_invitations.invitation_id", ondelete="CASCADE")
+    )
+    external_subject: Mapped[str] = mapped_column(String(EXTERNAL_SUBJECT_LENGTH))
+    email: Mapped[str] = mapped_column(Text)
+    provider: Mapped[str] = mapped_column(String(PROVIDER_NAME_LENGTH))
+    issuer: Mapped[str] = mapped_column(String(ISSUER_LENGTH))
+    encrypted_token: Mapped[str | None] = mapped_column(Text, default=None)
+    password_attempted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )
+    password_set: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    consumed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=None
+    )

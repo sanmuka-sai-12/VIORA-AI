@@ -15,10 +15,15 @@ from sqlalchemy import select
 from ..config import Settings
 from ..contracts import Contract, ErrorResponse
 from ..db import Database
-from ..http import failure
+from ..http import failure, summarize_validation_error
 from ..security import AccessError
 from .auth import AuthFailure, AuthService, TokenPair
 from .models import User
+from .onboarding import (
+    ActivationCompleteResponse,
+    ActivationVerifyResponse,
+    ManagedOnboardingService,
+)
 from .providers import AuthProviderUnavailable
 from .rate_limit import PostgresRateLimiter, RateLimiter, client_bucket_key
 from .schemas import AccountStatus, IdentityAttributeKind
@@ -52,6 +57,15 @@ class AcceptInviteRequest(Contract):
 
 class AcceptMembershipInviteRequest(Contract):
     token: SecretStr = Field(min_length=1, max_length=512)
+
+
+class ManagedActivationVerifyRequest(Contract):
+    token_hash: SecretStr = Field(min_length=1, max_length=512)
+
+
+class ManagedActivationCompleteRequest(Contract):
+    activation_token: SecretStr = Field(min_length=1, max_length=4096)
+    new_password: SecretStr = Field(min_length=12, max_length=1024)
 
 
 class TokenResponse(Contract):
@@ -248,6 +262,7 @@ def build_auth_router(
     db: Database,
     auth_service: AuthService | None,
     rate_limiter: RateLimiter | None = None,
+    onboarding_service: ManagedOnboardingService | None = None,
 ) -> APIRouter:
     limiter = rate_limiter or PostgresRateLimiter(db.sessions)
     router = APIRouter(
@@ -267,9 +282,9 @@ def build_auth_router(
         payload = await _read_bounded_json(request, required=True)
         try:
             body = LoginRequest.model_validate(payload)
-        except ValidationError:
+        except ValidationError as exc:
             raise AccessError(
-                422, "invalid_request", "Request validation failed"
+                422, "invalid_request", summarize_validation_error(exc)
             ) from None
 
         service = _require_service(auth_service)
@@ -363,9 +378,9 @@ def build_auth_router(
         payload = await _read_bounded_json(request, required=False)
         try:
             body = LogoutRequest.model_validate(payload or {})
-        except ValidationError:
+        except ValidationError as exc:
             raise AccessError(
-                422, "invalid_request", "Request validation failed"
+                422, "invalid_request", summarize_validation_error(exc)
             ) from None
 
         service = _require_service(auth_service)
@@ -476,9 +491,9 @@ def build_auth_router(
         payload = await _read_bounded_json(request, required=True)
         try:
             body = PasswordChangeRequest.model_validate(payload)
-        except ValidationError:
+        except ValidationError as exc:
             raise AccessError(
-                422, "invalid_request", "Request validation failed"
+                422, "invalid_request", summarize_validation_error(exc)
             ) from None
 
         service = _require_service(auth_service)
@@ -514,9 +529,9 @@ def build_auth_router(
         payload = await _read_bounded_json(request, required=True)
         try:
             body = AcceptInviteRequest.model_validate(payload)
-        except ValidationError:
+        except ValidationError as exc:
             raise AccessError(
-                422, "invalid_request", "Request validation failed"
+                422, "invalid_request", summarize_validation_error(exc)
             ) from None
 
         service = _require_service(auth_service)
@@ -584,9 +599,9 @@ def build_auth_router(
         payload = await _read_bounded_json(request, required=True)
         try:
             body = AcceptMembershipInviteRequest.model_validate(payload)
-        except ValidationError:
+        except ValidationError as exc:
             raise AccessError(
-                422, "invalid_request", "Request validation failed"
+                422, "invalid_request", summarize_validation_error(exc)
             ) from None
         service = _require_service(auth_service)
         assert config.auth is not None
@@ -608,5 +623,114 @@ def build_auth_router(
         except AuthFailure:
             return _auth_failure(request, config, clear_cookie=False)
         return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+    def _require_onboarding() -> ManagedOnboardingService:
+        if onboarding_service is None:
+            raise AccessError(
+                503,
+                "managed_onboarding_unavailable",
+                "Managed external onboarding is not configured",
+            )
+        return onboarding_service
+
+    @router.get(
+        "/invitations/activate",
+        operation_id="getManagedInvitationActivate",
+    )
+    async def get_managed_invitation_activate() -> Response:
+        """Non-consuming landing endpoint; prevents email scanners from burning tokens."""
+        return JSONResponse(
+            {
+                "status": "activation_required",
+                "requires_post_verification": True,
+            },
+            headers={
+                "Cache-Control": "no-store",
+                "Referrer-Policy": "no-referrer",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+
+    @router.post(
+        "/invitations/verify",
+        operation_id="verifyManagedInvitation",
+        response_model=ActivationVerifyResponse,
+    )
+    async def verify_managed_invitation(request: Request) -> Response:
+        _verify_origin(request, config)
+        _verify_csrf(request)
+        payload = await _read_bounded_json(request, required=True)
+        try:
+            body = ManagedActivationVerifyRequest.model_validate(payload)
+        except ValidationError as exc:
+            raise AccessError(
+                422, "invalid_request", summarize_validation_error(exc)
+            ) from None
+
+        svc = _require_onboarding()
+        _require_service(auth_service)
+        assert config.auth is not None
+        limited = await _enforce_rate_limit(
+            request,
+            limiter,
+            "accept_invite",
+            config.auth.login_rate_limit,
+            config.auth.login_rate_window_seconds,
+        )
+        if limited is not None:
+            return limited
+
+        result = await run_in_threadpool(
+            svc.verify_activation_token, body.token_hash.get_secret_value()
+        )
+        return JSONResponse(
+            result.model_dump(mode="json"),
+            headers={
+                "Cache-Control": "no-store",
+                "Referrer-Policy": "no-referrer",
+            },
+        )
+
+    @router.post(
+        "/invitations/complete",
+        operation_id="completeManagedInvitation",
+        response_model=ActivationCompleteResponse,
+    )
+    async def complete_managed_invitation(request: Request) -> Response:
+        _verify_origin(request, config)
+        _verify_csrf(request)
+        payload = await _read_bounded_json(request, required=True)
+        try:
+            body = ManagedActivationCompleteRequest.model_validate(payload)
+        except ValidationError as exc:
+            raise AccessError(
+                422, "invalid_request", summarize_validation_error(exc)
+            ) from None
+
+        svc = _require_onboarding()
+        _require_service(auth_service)
+        assert config.auth is not None
+        limited = await _enforce_rate_limit(
+            request,
+            limiter,
+            "accept_invite",
+            config.auth.login_rate_limit,
+            config.auth.login_rate_window_seconds,
+        )
+        if limited is not None:
+            return limited
+
+        user_id = await run_in_threadpool(
+            svc.complete_activation,
+            body.activation_token.get_secret_value(),
+            body.new_password,
+        )
+        return JSONResponse(
+            ActivationCompleteResponse(user_id=user_id).model_dump(mode="json"),
+            headers={
+                "Cache-Control": "no-store",
+                "Referrer-Policy": "no-referrer",
+            },
+        )
 
     return router

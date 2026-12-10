@@ -5,10 +5,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Query, Security
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import Field
 from sqlalchemy.exc import IntegrityError
 
-from ..contracts import Page, ResourceRef
+from ..contracts import Contract, Page, ResourceRef
 from ..security import AccessError, TransactionalAccess
+from .onboarding import ManagedInvitationSummary, ManagedOnboardingService
 from .repository import SqlMembershipRepository
 from .schemas import (
     InstitutionRole,
@@ -26,11 +28,26 @@ ADMIN_ROLES = frozenset(
 )
 
 
+class ManagedInvitationCreate(Contract):
+    email: str = Field(min_length=3, max_length=320)
+    display_name: str = Field(min_length=1, max_length=120)
+    role: InstitutionRole = InstitutionRole.student
+    redirect_to: str | None = Field(default=None, max_length=512)
+
+
+class ManagedInvitationReconcileRequest(Contract):
+    redirect_to: str | None = Field(default=None, max_length=512)
+
+
 def _token(bearer: HTTPAuthorizationCredentials | None) -> str | None:
     return bearer.credentials if bearer else None
 
 
-def build_membership_router(access: TransactionalAccess) -> APIRouter:
+def build_membership_router(
+    access: TransactionalAccess,
+    *,
+    onboarding_service: ManagedOnboardingService | None = None,
+) -> APIRouter:
     router = APIRouter(tags=["memberships"])
     bearer_dep = Security(HTTPBearer(auto_error=False))
 
@@ -51,7 +68,8 @@ def build_membership_router(access: TransactionalAccess) -> APIRouter:
             with access.transaction(_token(bearer), "membership.create", ref) as scope:
                 if (
                     body.role in ADMIN_ROLES
-                    and InstitutionRole.institution_owner.value not in scope.context.roles
+                    and InstitutionRole.institution_owner.value
+                    not in scope.context.roles
                 ):
                     raise AccessError(
                         403,
@@ -220,5 +238,121 @@ def build_membership_router(access: TransactionalAccess) -> APIRouter:
                 raise AccessError(404, "role_missing", "Active role grant unavailable")
             scope.audit.change(scope.context, action, ref)
             return member
+
+    def _require_onboarding() -> ManagedOnboardingService:
+        if onboarding_service is None:
+            raise AccessError(
+                503,
+                "managed_onboarding_unavailable",
+                "Managed external onboarding is not configured",
+            )
+        return onboarding_service
+
+    @router.post(
+        "/tenants/{tenant_id}/invitations/managed",
+        operation_id="createManagedInvitation",
+        status_code=201,
+        response_model=ManagedInvitationSummary,
+    )
+    def post_managed_invitation(
+        tenant_id: UUID,
+        body: ManagedInvitationCreate,
+        bearer: Annotated[HTTPAuthorizationCredentials | None, bearer_dep],
+    ) -> ManagedInvitationSummary:
+        svc = _require_onboarding()
+        ref = ResourceRef(
+            tenant_id=tenant_id, kind="institution", resource_id=tenant_id
+        )
+        with access.transaction(_token(bearer), "membership.create", ref) as scope:
+            actor_id = scope.context.actor_id
+            actor_roles = scope.context.roles
+            scope.audit.change(
+                scope.context,
+                "invitation.managed.create",
+                ref,
+            )
+        return svc.create_and_provision(
+            tenant_id=tenant_id,
+            actor_id=actor_id,
+            actor_roles=actor_roles,
+            email=body.email,
+            display_name=body.display_name,
+            role=body.role,
+            redirect_to=body.redirect_to,
+        )
+
+    @router.get(
+        "/tenants/{tenant_id}/invitations/managed",
+        operation_id="listManagedInvitations",
+        response_model=list[ManagedInvitationSummary],
+    )
+    def get_managed_invitations(
+        tenant_id: UUID,
+        bearer: Annotated[HTTPAuthorizationCredentials | None, bearer_dep],
+    ) -> list[ManagedInvitationSummary]:
+        svc = _require_onboarding()
+        ref = ResourceRef(
+            tenant_id=tenant_id, kind="institution", resource_id=tenant_id
+        )
+        with access.transaction(_token(bearer), "membership.list", ref) as scope:
+            return svc.list_invitations(scope.session, tenant_id)
+
+    @router.post(
+        "/tenants/{tenant_id}/invitations/managed/{invitation_id}/revoke",
+        operation_id="revokeManagedInvitation",
+        response_model=ManagedInvitationSummary,
+    )
+    def post_revoke_managed_invitation(
+        tenant_id: UUID,
+        invitation_id: UUID,
+        bearer: Annotated[HTTPAuthorizationCredentials | None, bearer_dep],
+    ) -> ManagedInvitationSummary:
+        svc = _require_onboarding()
+        ref = ResourceRef(
+            tenant_id=tenant_id, kind="institution", resource_id=tenant_id
+        )
+        with access.transaction(_token(bearer), "membership.create", ref) as scope:
+            result = svc.revoke_invitation(scope.session, tenant_id, invitation_id)
+            scope.audit.change(
+                scope.context,
+                "invitation.managed.revoke",
+                ResourceRef(
+                    tenant_id=tenant_id,
+                    kind="invitation",
+                    resource_id=invitation_id,
+                ),
+            )
+            return result
+
+    @router.post(
+        "/tenants/{tenant_id}/invitations/managed/{invitation_id}/reconcile",
+        operation_id="reconcileManagedInvitation",
+        response_model=ManagedInvitationSummary,
+    )
+    def post_reconcile_managed_invitation(
+        tenant_id: UUID,
+        invitation_id: UUID,
+        bearer: Annotated[HTTPAuthorizationCredentials | None, bearer_dep],
+        body: ManagedInvitationReconcileRequest | None = None,
+    ) -> ManagedInvitationSummary:
+        svc = _require_onboarding()
+        ref = ResourceRef(
+            tenant_id=tenant_id, kind="institution", resource_id=tenant_id
+        )
+        with access.transaction(_token(bearer), "membership.create", ref) as scope:
+            scope.audit.change(
+                scope.context,
+                "invitation.managed.reconcile",
+                ResourceRef(
+                    tenant_id=tenant_id,
+                    kind="invitation",
+                    resource_id=invitation_id,
+                ),
+            )
+        return svc.reconcile_or_reissue(
+            tenant_id=tenant_id,
+            invitation_id=invitation_id,
+            redirect_to=body.redirect_to if body is not None else None,
+        )
 
     return router

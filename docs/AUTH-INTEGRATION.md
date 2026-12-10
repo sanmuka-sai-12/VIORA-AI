@@ -284,3 +284,24 @@ VERDICT: PASS
   - Custom SMTP (Resend/SES/Postmark) is still unconfigured (free-tier built-in mailer is restricted to org members / 2 emails/hr).
   - Operator-controlled `external_identities` provisioning / onboarding workflow and BFF/frontend auth flow remain deferred to later phases.
   - Recommend deleting or disabling the synthetic test user in Supabase Dashboard if no longer needed for manual testing.
+
+---
+
+## AUTH-3B.2 — Secure Managed Institutional Onboarding
+
+- **Database schema, RLS & privilege boundary (`0027_managed_onboarding`):**
+  - Extended `account_invitations` with lifecycle status (`pending`, `provisioning`, `awaiting_activation`, `accepted`, `expired`, `revoked`, `failed`, `provisioning_indeterminate`), backfill for `0025`/`0026` rows, and partial unique indexes (`uq_account_invitations_active_tenant_email`, `uq_account_invitations_external_user`).
+  - Added `managed_invitation_provisions` (with `FORCE ROW LEVEL SECURITY` and `REVOKE ALL` from `viora_app`/`PUBLIC`) plus `managed_activation_sessions` (Fernet-encrypted transient activation session store with `password_attempted_at` crash-recovery tracking and bounded expiration cleanup).
+  - Enforced least-privilege split via dedicated `viora_hosted_verifier` (`grant_onboarding_verifier_privileges`) and restricted runtime `viora_app`: `viora_app` cannot update `external_user_id`, cannot access `managed_invitation_provisions` or `managed_activation_sessions`, and cannot call `record_managed_invitation_provisioning(...)` or `finalize_managed_invitation_activation(...)` (`SECURITY DEFINER`).
+- **Administrative Supabase adapter & onboarding workflow:**
+  - Implemented `SupabaseAdminClient` (`backend/viora/identity/supabase_admin.py`) using server-only `AUTH_SUPABASE_SECRET_KEY`, strict `AUTH_SUPABASE_REDIRECT_URLS` allowlisting, streaming bounded response reads, `same_password` crash-recovery handling, and separation between definitive errors vs `provisioning_indeterminate`.
+  - Added `POST/GET /api/v1/tenants/{tenant_id}/invitations/managed`, `/revoke`, `/reconcile`, and public `/api/v1/auth/invitations/{activate,verify,complete}` with CSRF/Origin checks, rate limiting, and non-consuming GET semantics.
+  - Implemented minimal `/auth/activate` frontend route ([ActivationPage.tsx](file:///C:/Users/ANVESH/Projects/VIORA-AI-auth/web/src/features/auth/ActivationPage.tsx)) capturing `#token_hash=...&type=invite` cleanly in parent `PortalRouter` state above tenant epoch remounts and clearing the URL fragment without persistent browser storage.
+- **Hosted E2E & manual student frontend verification (`127.0.0.1:55432/viora_test`):**
+  - End-to-end live verification via `scripts/hosted_onboarding_e2e.py` passed (`All end-to-end authentication, tenant isolation, refresh rotation, logout, and replay checks PASSED.`): Supabase owner auth -> managed student invite -> Gmail SMTP email delivery -> `/auth/activate` browser verification and password setup -> atomic `external_identities` mapping & `accepted` state -> student login, cross-tenant `403`, refresh rotation, logout `204`, and replay revocation `401`.
+  - Manual browser sign-in as the newly activated student confirmed `Hosted Verification College` in `My Institution` and institutional dashboard, `Hosted Verification Student`, `Personal Learning`, `My Classrooms`, and account/sign-out controls. Unpopulated academic fields (`roll_number`, department, section, term, homeroom teacher, enrolled subjects, materials) are expected for a bare auth test tenant with no academic structure seeded.
+- **Known production / next-phase limitations:**
+  - Public password recovery and password-reset-driven VIORA session revocation remain deferred to **AUTH-3B.3**.
+  - Full College Head / admin UI wiring for `POST/GET /tenants/{tenant_id}/invitations/managed` (replacing legacy `/memberships/onboard` in admin pages) remains deferred to **AUTH-4**.
+  - Institution branding logos (`Institution` only stores `name`, `active`) and tenant-wide announcements (announcements are offering-scoped `classroom_announcements`) are not yet modeled in the database.
+  - Persistent `.env` remains `AUTH_PROVIDER=local` and original development database `viora-ai-db-1` remains untouched.

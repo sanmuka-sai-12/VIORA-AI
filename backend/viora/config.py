@@ -14,6 +14,7 @@ DEFAULT_SUPABASE_JWKS_CACHE_TTL_SECONDS = 300
 DEFAULT_SUPABASE_JWKS_CACHE_MAX_KEYS = 16
 DEFAULT_SUPABASE_JWKS_ROTATION_COOLDOWN_SECONDS = 30
 DEFAULT_SUPABASE_REQUEST_TIMEOUT_SECONDS = 5.0
+DEFAULT_INVITATION_TTL_SECONDS = 7 * 24 * 60 * 60
 
 
 def _validate_endpoint_url(
@@ -96,16 +97,59 @@ class SupabaseAuthSettings(BaseModel):
         return self
 
 
+class SupabaseAdminSettings(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    url: str
+    secret_key: SecretStr
+    issuer: str | None = None
+    request_timeout_seconds: float = Field(
+        default=DEFAULT_SUPABASE_REQUEST_TIMEOUT_SECONDS, gt=0.0, le=30.0
+    )
+    redirect_urls: tuple[str, ...] = ()
+
+    @property
+    def effective_issuer(self) -> str:
+        return self.issuer if self.issuer is not None else f"{self.url}/auth/v1"
+
+    @model_validator(mode="after")
+    def validate_admin(self) -> Self:
+        normalized_url = _validate_endpoint_url(self.url, allow_path=False)
+        object.__setattr__(self, "url", normalized_url)
+        raw_secret = self.secret_key.get_secret_value().strip()
+        if not raw_secret:
+            raise ValueError("Supabase secret key must not be empty")
+        if raw_secret.startswith("sb_publishable_"):
+            raise ValueError(
+                "Publishable Supabase keys cannot be used as the administrative secret key"
+            )
+        if self.issuer is not None:
+            if not self.issuer.strip() or self.issuer != self.issuer.strip():
+                raise ValueError("Supabase issuer must not be empty or padded")
+            if len(self.issuer.encode("utf-8")) > 256:
+                raise ValueError("Supabase issuer exceeds maximum length")
+        if len(self.effective_issuer.encode("utf-8")) > 256:
+            raise ValueError("Supabase issuer exceeds maximum length")
+        normalized_redirects: list[str] = []
+        for target in self.redirect_urls:
+            normalized_redirects.append(_validate_endpoint_url(target, allow_path=True))
+        object.__setattr__(self, "redirect_urls", tuple(normalized_redirects))
+        return self
+
+
 class AuthSettings(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
     signing_key: SecretStr
     provider: Literal["local", "supabase"] = "local"
     supabase: SupabaseAuthSettings | None = None
+    supabase_admin: SupabaseAdminSettings | None = None
     issuer: str = Field(default="viora", min_length=1)
     audience: str = Field(default="viora-api", min_length=1)
     access_seconds: int = Field(default=DEFAULT_ACCESS_SECONDS, gt=0)
     refresh_seconds: int = Field(default=DEFAULT_REFRESH_SECONDS, gt=0)
     absolute_seconds: int = Field(default=DEFAULT_ABSOLUTE_SECONDS, gt=0)
+    invitation_ttl_seconds: int = Field(
+        default=DEFAULT_INVITATION_TTL_SECONDS, ge=300, le=30 * 24 * 60 * 60
+    )
     cookie_secure: bool = True
     login_rate_limit: int = Field(default=10, gt=0)
     login_rate_window_seconds: int = Field(default=60, gt=0)
@@ -124,7 +168,9 @@ class AuthSettings(BaseModel):
             raise ValueError(
                 "Supabase authentication settings are required when provider is 'supabase'"
             )
-        if self.provider == "local" and self.supabase is not None:
+        if self.provider == "local" and (
+            self.supabase is not None or self.supabase_admin is not None
+        ):
             raise ValueError(
                 "Supabase authentication settings cannot be configured for local provider"
             )
@@ -135,6 +181,7 @@ class Settings(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
     auth: AuthSettings | None = None
     database_url: SecretStr
+    onboarding_database_url: SecretStr | None = None
     environment: Literal["development", "test", "production"] = "development"
     cors_origins: tuple[str, ...] = ()
     pool_size: int = Field(default=5, gt=0)
@@ -188,6 +235,13 @@ class Settings(BaseModel):
             raise ValueError("Invalid database URL") from None
         if url.drivername != "postgresql+psycopg" or not url.database:
             raise ValueError("A PostgreSQL psycopg database is required")
+        if self.onboarding_database_url is not None:
+            try:
+                ob_url = make_url(self.onboarding_database_url.get_secret_value())
+            except ArgumentError:
+                raise ValueError("Invalid onboarding database URL") from None
+            if ob_url.drivername != "postgresql+psycopg" or not ob_url.database:
+                raise ValueError("A PostgreSQL psycopg onboarding database is required")
         for origin in self.cors_origins:
             parts = urlsplit(origin)
             if (
@@ -219,6 +273,21 @@ class Settings(BaseModel):
         ):
             raise ValueError(
                 "Production requires HTTPS for Supabase authentication endpoints"
+            )
+        if (
+            self.environment == "production"
+            and self.auth is not None
+            and self.auth.supabase_admin is not None
+            and (
+                urlsplit(self.auth.supabase_admin.url).scheme != "https"
+                or any(
+                    urlsplit(r).scheme != "https"
+                    for r in self.auth.supabase_admin.redirect_urls
+                )
+            )
+        ):
+            raise ValueError(
+                "Production requires HTTPS for Supabase admin and redirect URLs"
             )
         if self.environment == "production" and self.allow_local_ai_endpoint:
             raise ValueError(
@@ -262,13 +331,34 @@ class Settings(BaseModel):
                     DEFAULT_SUPABASE_REQUEST_TIMEOUT_SECONDS,
                 ),
             }
+        supabase_admin_cfg: dict[str, object] | None = None
+        if auth_provider == "supabase" and values.get("AUTH_SUPABASE_SECRET_KEY"):
+            supabase_admin_cfg = {
+                "url": values.get("AUTH_SUPABASE_URL"),
+                "secret_key": values.get("AUTH_SUPABASE_SECRET_KEY"),
+                "issuer": values.get("AUTH_SUPABASE_ISSUER") or None,
+                "request_timeout_seconds": values.get(
+                    "AUTH_SUPABASE_REQUEST_TIMEOUT_SECONDS",
+                    DEFAULT_SUPABASE_REQUEST_TIMEOUT_SECONDS,
+                ),
+                "redirect_urls": tuple(
+                    x.strip()
+                    for x in (values.get("AUTH_SUPABASE_REDIRECT_URLS") or "").split(
+                        ","
+                    )
+                    if x.strip()
+                ),
+            }
         return cls.model_validate(
             {
                 "database_url": values.get("DATABASE_URL"),
+                "onboarding_database_url": values.get("AUTH_ONBOARDING_DATABASE_URL")
+                or None,
                 "auth": {
                     "signing_key": values.get("AUTH_SIGNING_KEY"),
                     "provider": auth_provider,
                     "supabase": supabase_cfg,
+                    "supabase_admin": supabase_admin_cfg,
                     "issuer": values.get("AUTH_ISSUER", "viora"),
                     "audience": values.get("AUTH_AUDIENCE", "viora-api"),
                     "access_seconds": values.get(
@@ -279,6 +369,9 @@ class Settings(BaseModel):
                     ),
                     "absolute_seconds": values.get(
                         "AUTH_ABSOLUTE_SECONDS", DEFAULT_ABSOLUTE_SECONDS
+                    ),
+                    "invitation_ttl_seconds": values.get(
+                        "AUTH_INVITATION_TTL_SECONDS", DEFAULT_INVITATION_TTL_SECONDS
                     ),
                     "cookie_secure": values.get("AUTH_COOKIE_SECURE", "true"),
                     "login_rate_limit": values.get("AUTH_LOGIN_RATE_LIMIT", 10),

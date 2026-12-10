@@ -12,6 +12,7 @@ from .auth import AuthFailure, AuthService, TokenPair
 from .discovery import discover_memberships
 from .membership_router import build_membership_router
 from .models import MembershipRecord, RoleGrant, User, VerifiedIdentityAttribute
+from .onboarding import ManagedOnboardingService
 from .ports import IdentityDirectory, InstitutionStatusReader
 from .providers import AuthProvider
 from .provision import provision_account
@@ -28,7 +29,8 @@ from .schemas import (
     MemberSummary,
     UserSummary,
 )
-from .supabase import build_supabase_provider
+from .supabase import BoundedJwksCache, SupabaseJwtVerifier, build_supabase_provider
+from .supabase_admin import SupabaseAdminClient
 
 __all__ = [
     "AccountStatus",
@@ -41,6 +43,7 @@ __all__ = [
     "IdentityDirectory",
     "InstitutionRole",
     "InstitutionStatusReader",
+    "ManagedOnboardingService",
     "MemberOnboardCreate",
     "MembershipStatus",
     "MembershipSummary",
@@ -49,6 +52,7 @@ __all__ = [
     "UserSummary",
     "auth_router",
     "build_auth_service",
+    "build_managed_onboarding_service",
     "discover_memberships",
     "get_tenant_member",
     "grant_initial_owner_membership",
@@ -64,8 +68,74 @@ __all__ = [
 ]
 
 
-def membership_router(access: _TransactionalAccess) -> APIRouter:
-    return build_membership_router(access)
+def membership_router(
+    access: _TransactionalAccess,
+    onboarding_service: ManagedOnboardingService | None = None,
+) -> APIRouter:
+    return build_membership_router(access, onboarding_service=onboarding_service)
+
+
+def build_managed_onboarding_service(
+    db: Database,
+    settings: Settings,
+    *,
+    verifier_db: Database | None = None,
+) -> ManagedOnboardingService | None:
+    if settings.auth is None:
+        return None
+    admin_client: SupabaseAdminClient | None = None
+    jwt_verifier: SupabaseJwtVerifier | None = None
+    effective_verifier_db = verifier_db
+    owned_verifier_db: Database | None = None
+    if (
+        settings.auth.provider == "supabase"
+        and settings.auth.supabase is not None
+        and settings.auth.supabase_admin is not None
+    ):
+        supa = settings.auth.supabase
+        admin_client = SupabaseAdminClient.from_settings(
+            settings.auth.supabase_admin, anon_key=supa.anon_key
+        )
+        jwt_verifier = SupabaseJwtVerifier(
+            issuer=supa.effective_issuer,
+            audience=supa.audience,
+            jwks_cache=BoundedJwksCache(
+                supa.effective_jwks_url,
+                ttl_seconds=supa.jwks_cache_ttl_seconds,
+                max_keys=supa.jwks_cache_max_keys,
+                rotation_cooldown_seconds=supa.jwks_rotation_cooldown_seconds,
+                timeout_seconds=supa.request_timeout_seconds,
+            ),
+        )
+        if (
+            effective_verifier_db is None
+            and settings.onboarding_database_url is not None
+        ):
+            owned_verifier_db = Database(
+                settings.model_copy(
+                    update={"database_url": settings.onboarding_database_url}
+                )
+            )
+            effective_verifier_db = owned_verifier_db
+        if effective_verifier_db is None and settings.onboarding_database_url is not None:
+            owned_verifier_db = Database(
+                settings.model_copy(
+                    update={"database_url": settings.onboarding_database_url}
+                )
+            )
+            effective_verifier_db = owned_verifier_db
+    return ManagedOnboardingService(
+        db.sessions,
+        settings.auth,
+        verifier_sessions=(
+            effective_verifier_db.sessions
+            if effective_verifier_db is not None
+            else None
+        ),
+        admin_client=admin_client,
+        jwt_verifier=jwt_verifier,
+        on_close=owned_verifier_db.close if owned_verifier_db is not None else None,
+    )
 
 
 def build_auth_service(db: Database, settings: Settings) -> AuthService:
@@ -83,9 +153,14 @@ def build_auth_service(db: Database, settings: Settings) -> AuthService:
 
 
 def auth_router(
-    config: Settings, db: Database, auth_service: AuthService | None
+    config: Settings,
+    db: Database,
+    auth_service: AuthService | None,
+    onboarding_service: ManagedOnboardingService | None = None,
 ) -> APIRouter:
-    return build_auth_router(config, db, auth_service)
+    return build_auth_router(
+        config, db, auth_service, onboarding_service=onboarding_service
+    )
 
 
 def register_models() -> None:

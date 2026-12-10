@@ -1,5 +1,6 @@
 """Supabase Auth credential verification and strict asymmetric JWKS validation."""
 
+import json
 import math
 import threading
 import time
@@ -25,6 +26,48 @@ MAX_KID_LENGTH = 256
 MAX_JWKS_BYTES = 64 * 1024
 MAX_TOKEN_RESPONSE_BYTES = 64 * 1024
 JWT_CLOCK_SKEW_LEEWAY_SECONDS = 5
+
+
+class ResponseTooLargeError(Exception):
+    """Raised while streaming an HTTP response whose payload exceeds the byte bound."""
+
+
+def read_bounded_response(
+    client: httpx.Client,
+    method: str,
+    url: str,
+    *,
+    max_bytes: int,
+    headers: Mapping[str, str] | None = None,
+    json_body: Any = None,
+    params: Mapping[str, str] | None = None,
+    timeout: float = 5.0,
+) -> tuple[int, bytes]:
+    """Enforce response byte bounds during network streaming before full buffering."""
+    with client.stream(
+        method,
+        url,
+        headers=headers,
+        json=json_body,
+        params=params,
+        timeout=timeout,
+        follow_redirects=False,
+    ) as response:
+        content_length = response.headers.get("Content-Length")
+        if content_length is not None:
+            try:
+                if int(content_length) > max_bytes:
+                    raise ResponseTooLargeError()
+            except ValueError:
+                pass
+        chunks: list[bytes] = []
+        total = 0
+        for chunk in response.iter_bytes():
+            total += len(chunk)
+            if total > max_bytes:
+                raise ResponseTooLargeError()
+            chunks.append(chunk)
+        return response.status_code, b"".join(chunks)
 
 
 @dataclass(frozen=True)
@@ -88,23 +131,25 @@ class BoundedJwksCache:
 
     def _refresh(self, now: float) -> None:
         try:
-            response = self._client.get(
+            status_code, raw_body = read_bounded_response(
+                self._client,
+                "GET",
                 self.jwks_url,
+                max_bytes=self.max_jwks_bytes,
                 headers={"Accept": "application/json"},
                 timeout=self.timeout_seconds,
-                follow_redirects=False,
             )
+        except ResponseTooLargeError:
+            raise AuthProviderUnavailable("JWKS response exceeded size limit") from None
         except httpx.HTTPError:
             raise AuthProviderUnavailable("Failed to fetch JWKS") from None
 
-        if response.status_code != 200:
+        if status_code != 200:
             raise AuthProviderUnavailable("JWKS endpoint returned an error")
-        if len(response.content) > self.max_jwks_bytes:
-            raise AuthProviderUnavailable("JWKS response exceeded size limit")
 
         try:
-            payload = response.json()
-        except ValueError:
+            payload = json.loads(raw_body.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
             raise AuthProviderUnavailable("Malformed JWKS payload") from None
 
         if not isinstance(payload, dict) or not isinstance(payload.get("keys"), list):
@@ -282,34 +327,36 @@ class SupabaseIdentityVerifier:
             return None
 
         try:
-            response = self.http_client.post(
+            status_code, raw_body = read_bounded_response(
+                self.http_client,
+                "POST",
                 f"{self.settings.url}/auth/v1/token?grant_type=password",
+                max_bytes=MAX_TOKEN_RESPONSE_BYTES,
                 headers={
                     "apikey": self.settings.anon_key.get_secret_value(),
                     "Content-Type": "application/json",
                     "Accept": "application/json",
                 },
-                json=payload,
+                json_body=payload,
                 timeout=self.settings.request_timeout_seconds,
-                follow_redirects=False,
             )
+        except ResponseTooLargeError:
+            raise AuthProviderUnavailable(
+                "Supabase authentication response exceeded size limit"
+            ) from None
         except httpx.HTTPError:
             raise AuthProviderUnavailable(
                 "Supabase authentication request failed"
             ) from None
 
-        if len(response.content) > MAX_TOKEN_RESPONSE_BYTES:
-            raise AuthProviderUnavailable(
-                "Supabase authentication response exceeded size limit"
-            )
-        if response.status_code in {400, 401, 403, 422}:
+        if status_code in {400, 401, 403, 422}:
             return None
-        if response.status_code != 200:
+        if status_code != 200:
             raise AuthProviderUnavailable("Supabase authentication service unavailable")
 
         try:
-            data = response.json()
-        except ValueError:
+            data = json.loads(raw_body.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
             raise AuthProviderUnavailable(
                 "Supabase authentication response was malformed"
             ) from None

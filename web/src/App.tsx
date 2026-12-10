@@ -18,6 +18,11 @@ import {
 import { CollegeFacultyPage } from "./features/college/CollegeFacultyPage";
 import { CollegePermissionsPage } from "./features/college/CollegePermissionsPage";
 import { CollegeStudentsPage } from "./features/college/CollegeStudentsPage";
+import { ActivationPage } from "./features/auth/ActivationPage";
+import {
+  clearUrlFragmentAndQuery,
+  extractInvitationTokenHashFromHref,
+} from "./features/auth/activationHelpers";
 import { LoginPage } from "./features/auth/LoginPage";
 import { PasswordChangePage } from "./features/auth/PasswordChangePage";
 import { GuardiansPage } from "./features/guardians/GuardiansPage";
@@ -65,6 +70,11 @@ function PortalRouter() {
   const [membershipInviteToken, setMembershipInviteToken] = useState<string | null>(
     initialMembershipInviteToken,
   );
+  const [activationTokenHash, setActivationTokenHash] = useState<string>(() => {
+    if (typeof window === "undefined") return "";
+    if (routeFromPathname(window.location.pathname) !== "activate") return "";
+    return extractInvitationTokenHashFromHref(window.location.href);
+  });
   const [inviteAccepting, setInviteAccepting] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [selectedClassroomId, setSelectedClassroomId] = useState<string | undefined>(
@@ -131,13 +141,31 @@ function PortalRouter() {
   }, []);
 
   useEffect(() => {
-    const onPopState = () => {
-      setRequestedRoute(routeFromPathname(window.location.pathname));
+    const syncActivationHash = () => {
+      const nextRoute = routeFromPathname(window.location.pathname);
+      setRequestedRoute(nextRoute);
       setAcademicTab(academicTabFromPathname(window.location.pathname));
+      if (nextRoute === "activate") {
+        const nextHash = extractInvitationTokenHashFromHref(window.location.href);
+        if (nextHash) {
+          setActivationTokenHash(nextHash);
+        }
+        clearUrlFragmentAndQuery(window);
+      }
     };
-    window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
+    window.addEventListener("popstate", syncActivationHash);
+    window.addEventListener("hashchange", syncActivationHash);
+    return () => {
+      window.removeEventListener("popstate", syncActivationHash);
+      window.removeEventListener("hashchange", syncActivationHash);
+    };
   }, []);
+
+  useEffect(() => {
+    if (requestedRoute === "activate" && typeof window !== "undefined") {
+      clearUrlFragmentAndQuery(window);
+    }
+  }, [requestedRoute]);
 
   const defaultRoute = defaultRouteForRoles(
     tenant.selectedInstitution?.roles ?? [],
@@ -243,7 +271,10 @@ function PortalRouter() {
     }
   };
 
-  const workspaceKey = `${auth.user?.user_id ?? "anon"}:${tenant.selectedTenantId ?? "none"}:${tenant.epoch}`;
+  const workspaceKey =
+    auth.status === "authenticated"
+      ? `${auth.user?.user_id ?? "anon"}:${tenant.selectedTenantId ?? "none"}:${tenant.epoch}`
+      : "public";
 
   const renderMainContent = () => {
     if (decision.reason === "initializing") {
@@ -257,6 +288,15 @@ function PortalRouter() {
     }
     if (activeRoute === "login") {
       return <LoginPage />;
+    }
+    if (activeRoute === "activate") {
+      return (
+        <ActivationPage
+          initialTokenHash={activationTokenHash}
+          onClearTokenHash={() => setActivationTokenHash("")}
+          onNavigateLogin={() => navigate("login")}
+        />
+      );
     }
     if (activeRoute === "account-password") {
       return <PasswordChangePage />;

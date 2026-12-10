@@ -104,11 +104,65 @@ def grant_application_privileges(
             f"GRANT SELECT, INSERT ON TABLE {namespace}.account_invitations TO {grantee}"
         )
     )
+    existing_inv_cols = {
+        row[0]
+        for row in connection.execute(
+            text(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_schema = :schema AND table_name = 'account_invitations'"
+            ),
+            {"schema": schema},
+        ).all()
+    }
+    wanted_inv_cols = (
+        "accepted_at",
+        "expires_at",
+        "status",
+        "revoked_at",
+        "provisioning_attempts",
+        "last_attempt_at",
+        "failure_code",
+        "updated_at",
+    )
+    grant_cols = [c for c in wanted_inv_cols if c in existing_inv_cols] or [
+        "accepted_at"
+    ]
     connection.execute(
         text(
-            f"GRANT UPDATE (accepted_at) ON TABLE {namespace}.account_invitations TO {grantee}"
+            f"GRANT UPDATE ({', '.join(grant_cols)}) ON TABLE {namespace}.account_invitations TO {grantee}"
         )
     )
+    for fn_name in (
+        "record_managed_invitation_provisioning",
+        "finalize_managed_invitation_activation",
+    ):
+        has_fn = connection.scalar(
+            text(
+                "SELECT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
+                "WHERE n.nspname = :schema AND p.proname = :fn_name)"
+            ),
+            {"schema": schema, "fn_name": fn_name},
+        )
+        if has_fn:
+            connection.execute(
+                text(
+                    f"REVOKE ALL ON FUNCTION {namespace}.{fn_name}(uuid, text, text, text, text) FROM {grantee}, PUBLIC"
+                )
+            )
+    for verifier_table in ("managed_activation_sessions", "managed_invitation_provisions"):
+        has_table = connection.scalar(
+            text(
+                "SELECT EXISTS (SELECT 1 FROM information_schema.tables "
+                "WHERE table_schema = :schema AND table_name = :tbl_name)"
+            ),
+            {"schema": schema, "tbl_name": verifier_table},
+        )
+        if has_table:
+            connection.execute(
+                text(
+                    f"REVOKE ALL ON TABLE {namespace}.{verifier_table} FROM {grantee}, PUBLIC"
+                )
+            )
     connection.execute(
         text(
             f"REVOKE INSERT, UPDATE, DELETE ON TABLE {namespace}.verified_identity_attributes FROM {grantee}"
@@ -124,4 +178,44 @@ def grant_application_privileges(
     )
     connection.execute(
         text(f"GRANT SELECT ON TABLE {namespace}.external_identities TO {grantee}")
+    )
+
+
+def grant_onboarding_verifier_privileges(
+    connection: Connection, role: str, schema: str = "public"
+) -> None:
+    """Grant minimal activation-verification privileges to a dedicated verifier role."""
+    safe = connection.scalar(
+        text(
+            "SELECT NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication) FROM pg_roles WHERE rolname=:role"
+        ),
+        {"role": role},
+    )
+    if safe is not True:
+        raise ValueError(
+            "Provision a non-owner NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB role first"
+        )
+    quote = connection.dialect.identifier_preparer.quote
+    grantee, namespace = quote(role), quote(schema)
+    connection.execute(text(f"GRANT USAGE ON SCHEMA {namespace} TO {grantee}"))
+    connection.execute(
+        text(f"GRANT SELECT ON TABLE {namespace}.account_invitations TO {grantee}")
+    )
+    connection.execute(
+        text(f"GRANT SELECT ON TABLE {namespace}.managed_invitation_provisions TO {grantee}")
+    )
+    connection.execute(
+        text(
+            f"GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE {namespace}.managed_activation_sessions TO {grantee}"
+        )
+    )
+    connection.execute(
+        text(
+            f"GRANT EXECUTE ON FUNCTION {namespace}.record_managed_invitation_provisioning(uuid, text, text, text, text) TO {grantee}"
+        )
+    )
+    connection.execute(
+        text(
+            f"GRANT EXECUTE ON FUNCTION {namespace}.finalize_managed_invitation_activation(uuid, text, text, text, text) TO {grantee}"
+        )
     )

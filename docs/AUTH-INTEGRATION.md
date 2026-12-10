@@ -262,3 +262,25 @@ VERDICT: PASS
   - `ruff check` and `ruff format` pass on all changed files.
   - Mocked HTTP/JWKS regressions (`test_supabase_adapter.py`) and disposable PostgreSQL 17.12 workflow tests (`test_supabase_auth_postgres.py`) passed (`11 passed in 17.52s`); combined affected auth/H2/provider suite (`test_supabase_adapter.py`, `test_supabase_auth_postgres.py`, `test_auth_providers_postgres.py`, `test_h2_identity_security_postgres.py`, `test_h2_identity_security.py`) passed (`44 passed in 44.61s`).
   - Disposable container `viora-auth2b-postgres` removed after verification; no hosted provisioning, credential migration, SMTP, or frontend changes.
+
+---
+
+## AUTH-3A — Real Supabase Integration
+
+- **Configuration & key-boundary hardening:**
+  - Verified persistent `.env` remains `AUTH_PROVIDER=local`; Supabase was enabled only in-process during isolated verification.
+  - Verified `sb_publishable_` key compatibility with the adapter's `apikey` header against the hosted Supabase `/auth/v1/token?grant_type=password` and `/.well-known/jwks.json` (`1` `EC` / `ES256` key) endpoints.
+  - Hardened `SupabaseAuthSettings.validate_supabase` in `backend/viora/config.py` to reject privileged `sb_secret_` keys in `AUTH_SUPABASE_ANON_KEY`, with regression coverage in `backend/tests/test_supabase_adapter.py`.
+- **Clock-skew fix discovered during live verification:**
+  - Live Supabase JWTs exhibited ~0.15s `iat` lead relative to local system time, causing PyJWT `ImmatureSignatureError` at `leeway=0`. Added bounded `JWT_CLOCK_SKEW_LEEWAY_SECONDS = 5` in `backend/viora/identity/supabase.py` (with unit tests for `+2s` accepted and `+60s` rejected).
+- **Live end-to-end verification (disposable `viora-auth3a-postgres` at `0026_external_identities`, synthetic test user):**
+  - Unmapped real Supabase identity rejected (`AuthFailure`) even with matching `verified_identity_attributes` email.
+  - Explicit `external_identities` mapping (`provider='supabase'`, exact `issuer`, `external_subject`) enabled real managed login, VIORA `TokenPair` / `AuthSession` issuance, `AuthorizationService.transaction()` tenant isolation (own tenant allowed, foreign tenant `403`), refresh rotation + replay revocation, and `logout_all` immediate revocation (`401`).
+- **Focused regressions & cleanup:**
+  - `ruff check` passed on `viora/config.py`, `viora/identity/supabase.py`, and `tests/test_supabase_adapter.py`.
+  - `pytest tests/test_supabase_adapter.py` passed (`6 passed in 2.12s` after final test edit); combined PostgreSQL auth/H2/provider tests in `test_supabase_auth_postgres.py`, `test_auth_providers_postgres.py`, `test_h2_identity_security_postgres.py`, and `test_h2_identity_security.py` passed (`38/38` in the 44-test run).
+  - Temporary `AUTH3A_TEST_*` credentials removed from `.env`; temporary sessions/mappings/roles and disposable container `viora-auth3a-postgres` removed. Original `viora-ai-db-1` untouched; no credential migration, SMTP, or frontend changes.
+- **Before AUTH-3B (blockers / prerequisites):**
+  - Custom SMTP (Resend/SES/Postmark) is still unconfigured (free-tier built-in mailer is restricted to org members / 2 emails/hr).
+  - Operator-controlled `external_identities` provisioning / onboarding workflow and BFF/frontend auth flow remain deferred to later phases.
+  - Recommend deleting or disabling the synthetic test user in Supabase Dashboard if no longer needed for manual testing.

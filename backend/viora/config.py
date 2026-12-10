@@ -76,8 +76,13 @@ class SupabaseAuthSettings(BaseModel):
     def validate_supabase(self) -> Self:
         normalized_url = _validate_endpoint_url(self.url, allow_path=False)
         object.__setattr__(self, "url", normalized_url)
-        if not self.anon_key.get_secret_value().strip():
+        raw_anon_key = self.anon_key.get_secret_value().strip()
+        if not raw_anon_key:
             raise ValueError("Supabase anon key must not be empty")
+        if raw_anon_key.startswith("sb_secret_"):
+            raise ValueError(
+                "Privileged Supabase secret keys cannot be used as the login publishable/anon key"
+            )
         if self.issuer is not None:
             if not self.issuer.strip() or self.issuer != self.issuer.strip():
                 raise ValueError("Supabase issuer must not be empty or padded")

@@ -103,6 +103,11 @@ def test_explicit_provider_configuration_validation() -> None:
         SupabaseAuthSettings(url=SUPABASE_URL, anon_key=SecretStr("   "))
 
     with pytest.raises(ValidationError):
+        SupabaseAuthSettings(
+            url=SUPABASE_URL, anon_key=SecretStr("sb_secret_privileged_key_material")
+        )
+
+    with pytest.raises(ValidationError):
         Settings(
             database_url=SecretStr("postgresql+psycopg://u:p@localhost/viora"),
             environment="production",
@@ -119,6 +124,7 @@ def test_explicit_provider_configuration_validation() -> None:
 def test_settings_load_requires_explicit_supabase_env(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr("viora.config.dotenv_values", lambda _: {})
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://u:p@localhost/viora")
     monkeypatch.setenv("AUTH_SIGNING_KEY", "x" * 64)
     monkeypatch.setenv("AUTH_PROVIDER", "supabase")
@@ -209,6 +215,18 @@ def test_strict_asymmetric_jwt_validation() -> None:
     assert (
         verifier.verify(
             _sign_jwt(ec_priv, alg="ES256", kid="ec-1", exp=int(time.time()) - 60)
+        )
+        is None
+    )
+    assert (
+        verifier.verify(
+            _sign_jwt(ec_priv, alg="ES256", kid="ec-1", iat=int(time.time()) + 2)
+        )
+        is not None
+    )
+    assert (
+        verifier.verify(
+            _sign_jwt(ec_priv, alg="ES256", kid="ec-1", iat=int(time.time()) + 60)
         )
         is None
     )

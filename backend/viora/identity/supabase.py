@@ -24,6 +24,7 @@ MAX_PASSWORD_LENGTH = 1024
 MAX_KID_LENGTH = 256
 MAX_JWKS_BYTES = 64 * 1024
 MAX_TOKEN_RESPONSE_BYTES = 64 * 1024
+JWT_CLOCK_SKEW_LEEWAY_SECONDS = 5
 
 
 @dataclass(frozen=True)
@@ -191,6 +192,7 @@ class SupabaseJwtVerifier:
                     algorithms=[alg],
                     issuer=self.issuer,
                     audience=self.audience,
+                    leeway=JWT_CLOCK_SKEW_LEEWAY_SECONDS,
                     options={
                         "require": ["sub", "iss", "aud", "iat", "exp"],
                         "strict_aud": True,

@@ -13,7 +13,7 @@ from ..contracts import Page
 from ..db import Database
 from ..security import Access, AccessError, TransactionalAccess
 from ..sources.public import clamp_source_limits
-from ..storage.public import ArtifactStore, local_artifact_store
+from ..storage.public import ArtifactStore, build_artifact_store_from_settings
 from .embeddings import TextEmbedder, build_embedder_from_settings
 from .repository import SqlConceptExtractionRepository
 from .schemas import (
@@ -109,9 +109,7 @@ def build_router(
         if ai_gateway is not None
         else (build_ai_gateway_from_settings(settings) if settings is not None else None)
     )
-    resolved_store = artifact_store or local_artifact_store(
-        settings.media_storage_dir if settings is not None else "./storage"
-    )
+    resolved_store = artifact_store or build_artifact_store_from_settings(settings)
     resolved_limits = clamp_source_limits(
         max_bytes=settings.source_max_bytes if settings is not None else 10 * 1024 * 1024,
         max_pdf_pages=settings.source_max_pdf_pages if settings is not None else 100,

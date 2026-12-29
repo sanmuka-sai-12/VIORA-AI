@@ -22,7 +22,7 @@ _CF_MODEL_RE = re.compile(r"^@(?:cf|hf)/[a-zA-Z0-9._/-]{3,128}$")
 
 CLOUDFLARE_OPENAI_HOST = "api.cloudflare.com"
 CLOUDFLARE_GATEWAY_HOST = "gateway.ai.cloudflare.com"
-CLOUDFLARE_WORKER_HOST = "viora-ai.reddyanvesh2008.workers.dev"
+CLOUDFLARE_WORKER_HOST = "vioracreator.speedrun3ai.workers.dev"
 DEFAULT_CLOUDFLARE_WORKER_URL = f"https://{CLOUDFLARE_WORKER_HOST}/v1"
 DEFAULT_CLOUDFLARE_MODEL = "@cf/meta/llama-3.1-8b-instruct-fast"
 

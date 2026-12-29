@@ -64,7 +64,11 @@ from ..sources.public import (
     reconcile_orphan_artifacts,
 )
 from ..sources.public import register_models as register_sources
-from ..storage.public import ArtifactStore, StorageError, local_artifact_store
+from ..storage.public import (
+    ArtifactStore,
+    StorageError,
+    build_artifact_store_from_settings,
+)
 from .ports import JobCancelledError, StaleWorkerFenceError, WorkerLeaseController
 from .repository import SqlWorkflowWorkerStore
 from .schemas import ClaimedWorkflowJob, LeaseRenewalResult
@@ -747,8 +751,8 @@ def build_worker_runner(
         max_text_chars=settings.source_max_text_chars,
         min_text_chars=settings.source_min_text_chars,
     )
-    store = artifact_store or local_artifact_store(
-        settings.media_storage_dir, max_artifact_bytes=limits.max_bytes
+    store = artifact_store or build_artifact_store_from_settings(
+        settings, max_artifact_bytes=limits.max_bytes
     )
     cpu_budget = max(1, os.cpu_count() or 2)
     effective_concurrency = max(1, min(settings.worker_concurrency, cpu_budget))

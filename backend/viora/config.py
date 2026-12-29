@@ -187,6 +187,13 @@ class Settings(BaseModel):
     pool_size: int = Field(default=5, gt=0)
     pool_timeout: int = Field(default=5, gt=0)
     media_storage_dir: str = Field(default="./storage", min_length=1)
+    storage_provider: Literal["local", "s3"] = "local"
+    s3_bucket_name: str | None = None
+    s3_endpoint_url: str | None = None
+    s3_region: str | None = None
+    s3_access_key_id: SecretStr | None = None
+    s3_secret_access_key: SecretStr | None = None
+    s3_key_prefix: str = ""
     openai_api_key: SecretStr | None = None
     openai_base_url: str | None = None
     cloudflare_account_id: str | None = None
@@ -200,7 +207,7 @@ class Settings(BaseModel):
         "api.openai.com",
         "api.cloudflare.com",
         "gateway.ai.cloudflare.com",
-        "viora-ai.reddyanvesh2008.workers.dev",
+        "vioracreator.speedrun3ai.workers.dev",
     )
     allow_local_ai_endpoint: bool = False
     default_ai_model: str = "gpt-4o-mini"
@@ -297,6 +304,31 @@ class Settings(BaseModel):
             raise ValueError(
                 "Fake embedding provider is restricted to test environments"
             )
+        if self.storage_provider == "s3":
+            if not (self.s3_bucket_name and self.s3_bucket_name.strip()):
+                raise ValueError("S3_BUCKET_NAME is required when STORAGE_PROVIDER=s3")
+            if self.s3_access_key_id is None or not self.s3_access_key_id.get_secret_value().strip():
+                raise ValueError("S3_ACCESS_KEY_ID is required when STORAGE_PROVIDER=s3")
+            if self.s3_secret_access_key is None or not self.s3_secret_access_key.get_secret_value().strip():
+                raise ValueError("S3_SECRET_ACCESS_KEY is required when STORAGE_PROVIDER=s3")
+            if self.s3_endpoint_url:
+                ep = urlsplit(self.s3_endpoint_url.strip())
+                local_http = (
+                    self.environment != "production"
+                    and ep.scheme == "http"
+                    and ep.hostname in {"127.0.0.1", "localhost"}
+                )
+                if (
+                    (ep.scheme != "https" and not local_http)
+                    or not ep.hostname
+                    or ep.username
+                    or ep.password
+                    or ep.query
+                    or ep.fragment
+                ):
+                    raise ValueError(
+                        "S3_ENDPOINT_URL must be an explicit HTTPS URL (no credentials/query)"
+                    )
         return self
 
     @classmethod
@@ -394,6 +426,13 @@ class Settings(BaseModel):
                 "pool_size": values.get("DB_POOL_SIZE", 5),
                 "pool_timeout": values.get("DB_POOL_TIMEOUT", 5),
                 "media_storage_dir": values.get("MEDIA_STORAGE_DIR", "./storage"),
+                "storage_provider": (values.get("STORAGE_PROVIDER") or "local").strip().lower(),
+                "s3_bucket_name": values.get("S3_BUCKET_NAME") or None,
+                "s3_endpoint_url": values.get("S3_ENDPOINT_URL") or None,
+                "s3_region": values.get("S3_REGION") or None,
+                "s3_access_key_id": values.get("S3_ACCESS_KEY_ID") or None,
+                "s3_secret_access_key": values.get("S3_SECRET_ACCESS_KEY") or None,
+                "s3_key_prefix": values.get("S3_KEY_PREFIX") or "",
                 "openai_api_key": values.get("OPENAI_API_KEY"),
                 "openai_base_url": values.get("OPENAI_BASE_URL"),
                 "cloudflare_account_id": values.get("CLOUDFLARE_ACCOUNT_ID"),
@@ -409,7 +448,7 @@ class Settings(BaseModel):
                     x.strip().lower()
                     for x in (
                         values.get("TRUSTED_AI_HOSTS")
-                        or "api.openai.com,api.cloudflare.com,gateway.ai.cloudflare.com,viora-ai.reddyanvesh2008.workers.dev"
+                        or "api.openai.com,api.cloudflare.com,gateway.ai.cloudflare.com,vioracreator.speedrun3ai.workers.dev"
                     ).split(",")
                     if x.strip()
                 ),

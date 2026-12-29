@@ -152,7 +152,7 @@ DEFAULT_TRUSTED_AI_HOSTS: frozenset[str] = frozenset(
         "api.openai.com",
         "api.cloudflare.com",
         "gateway.ai.cloudflare.com",
-        "viora-ai.reddyanvesh2008.workers.dev",
+        "vioracreator.speedrun3ai.workers.dev",
     }
 )
 

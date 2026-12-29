@@ -7,7 +7,7 @@ const MODEL = "@cf/meta/llama-3.1-8b-instruct-fast";
 
 function makeReq(path, { method = "POST", headers = {}, body } = {}) {
   const h = new Headers(headers);
-  return new Request(`https://viora-ai.reddyanvesh2008.workers.dev${path}`, { method, headers: h, body });
+  return new Request(`https://vioracreator.speedrun3ai.workers.dev${path}`, { method, headers: h, body });
 }
 
 test("GET /health never invokes AI and returns 503 when unconfigured, 200 when configured", async () => {
@@ -43,7 +43,7 @@ test("rejects missing/invalid auth, oversized stream, retired/unsupported model,
     },
   });
   const big = await worker.fetch(
-    new Request("https://viora-ai.reddyanvesh2008.workers.dev/v1/chat/completions", {
+    new Request("https://vioracreator.speedrun3ai.workers.dev/v1/chat/completions", {
       method: "POST",
       headers: { Authorization: `Bearer ${SECRET}`, "Content-Type": "application/json" },
       body: huge,

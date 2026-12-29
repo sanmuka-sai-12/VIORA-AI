@@ -549,8 +549,8 @@ def test_cloudflare_worker_gateway_transport_and_quota_handling() -> None:
     assert built is not None
     assert built.provider_name == "cloudflare_worker"
     assert built.hard_limits.max_output_tokens == 500
-    assert built._base_url == "https://viora-ai.reddyanvesh2008.workers.dev/v1"
-    assert "viora-ai.reddyanvesh2008.workers.dev" in repr(built)
+    assert built._base_url == "https://vioracreator.speedrun3ai.workers.dev/v1"
+    assert "vioracreator.speedrun3ai.workers.dev" in repr(built)
 
 
 def test_prerequisite_dag_cycle_detection_and_structured_lesson_outline() -> None:

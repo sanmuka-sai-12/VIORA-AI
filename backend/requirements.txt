@@ -13,6 +13,7 @@ PyJWT==2.15.1
 pwdlib[argon2]==0.4.2
 openai==3.57.0
 httpx==0.28.1
+boto3==1.45.9
 python-dotenv==1.2.4
 pytest==9.2.0
 pytest-asyncio==1.5.0

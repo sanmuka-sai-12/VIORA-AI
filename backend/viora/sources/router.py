@@ -13,7 +13,7 @@ from ..config import Settings
 from ..contracts import Page, ResourceRef
 from ..institution.public import offering_actor_access
 from ..security import Access, AccessError, TransactionalAccess
-from ..storage.public import ArtifactStore, local_artifact_store
+from ..storage.public import ArtifactStore, build_artifact_store_from_settings
 from ..workflow.public import (
     DurableWorkflowService,
     ExtractionTriggerRequest,
@@ -133,8 +133,8 @@ def build_protected_router(
         if settings is not None
         else clamp_source_limits()
     )
-    store = artifact_store or local_artifact_store(
-        settings.media_storage_dir if settings is not None else "./storage",
+    store = artifact_store or build_artifact_store_from_settings(
+        settings,
         max_artifact_bytes=limits.max_bytes,
     )
     ingestion = SourceIngestionService(store, limits)
